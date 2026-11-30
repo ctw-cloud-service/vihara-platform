@@ -2,7 +2,8 @@
 <!-- ===========================================================================
   檔案名稱：event/index.html（法會活動頁）
   所屬模組：法會活動（event）
-  檔案版本：v1.2.0（2026-11-07）
+  檔案版本：v1.3.0（2026-11-29）
+    v1.3.0：報到統計表格樣式；載入 法會報到.js 1.8.0、event.js 1.8.0
     v1.2.0：新增「四、法會報到」分頁（法會報到.js、報到表格.js、報到表格.css）
     v1.1.2：載入 event.js 加上版本號（event.js?v=…），推送新版後瀏覽器不會繼續用舊檔；
             每次改 event.js 請同步修改下方 <script src="event.js?v=…"> 的版本號
@@ -127,6 +128,16 @@
     .重複表 { width: 100%; border-collapse: collapse; font-size: 0.9375rem; margin-top: 0.5rem; }
     .重複表 th, .重複表 td { text-align: left; padding: 0.4rem 0.5rem; border-bottom: 1px solid var(--色-線); vertical-align: top; }
     .重複表 th { color: var(--色-淡字); font-weight: 500; }
+    /* 報到統計（v1.8.0） */
+    .統計結果 h4 { margin: 1rem 0 0.3rem; font-size: 0.9375rem; }
+    .統計捲動 { overflow-x: auto; }
+    .統計表 { font-size: 0.875rem; }
+    .統計表 th, .統計表 td { white-space: nowrap; }
+    .統計表 .數 { text-align: right; font-variant-numeric: tabular-nums; }
+    .統計表 tr.取消列 td { background: #EEEEEE; color: var(--色-淡字); }
+    .統計表 tr.合計列 td { font-weight: 700; }
+    .統計表 tr.分組首列 td { border-top: 2px solid var(--色-線); }
+    .統計註 { color: var(--色-警示); white-space: normal; }
     .空白提示 { padding: 0.6rem 0; color: var(--色-淡字); }
     .程式碼 { font-family: ui-monospace, Consolas, monospace; font-size: 0.875rem; background: var(--色-底); padding: 0 0.3rem; border-radius: 3px; word-break: break-all; }
     .工具列 { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: center; margin-bottom: 0.75rem; }
@@ -248,7 +259,7 @@
   <script src="../core/shared/auth.js"></script>
   <script src="../core/shared/ui.js"></script>
   <script src="報到表格.js?v=1.4.0"></script>
-  <script src="法會報到.js?v=1.7.0"></script>
-  <script src="event.js?v=1.7.2"></script>  <!-- 改 event.js 時同步改版本號，避免瀏覽器用舊檔 -->
+  <script src="法會報到.js?v=1.8.0"></script>
+  <script src="event.js?v=1.8.0"></script>  <!-- 改 event.js 時同步改版本號，避免瀏覽器用舊檔 -->
 </body>
 </html>

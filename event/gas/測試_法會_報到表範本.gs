@@ -73,7 +73,7 @@ function 測試_法會_報到表範本純邏輯() {
   const obj路由 = 路由定義_event();
   t.記錄('路由：讀取、儲存、刪除、設定活動報到表範本', ['event.讀取報到表範本', 'event.儲存報到表範本', 'event.刪除報到表範本', 'event.設定活動報到表範本']
     .every(function (k) { return obj路由[k] && typeof obj路由[k].fn === 'function'; }));
-  t.記錄('活動清單有「報到表範本」欄、結構版本 6', 主控台結構_event().活動清單.arr欄位.indexOf('報到表範本') !== -1 && obj法會設定.str主控台結構版本 === '6');
+  t.記錄('活動清單有「報到表範本」欄、結構版本 6 以上', 主控台結構_event().活動清單.arr欄位.indexOf('報到表範本') !== -1 && Number(obj法會設定.str主控台結構版本) >= 6);
 
   return t.結算();
 }

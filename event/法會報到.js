@@ -2,7 +2,10 @@
 // 檔案名稱：event/法會報到.js
 // 所屬模組：法會活動（event）
 // 所屬層級：前端／法會活動頁「四、法會報到」分頁
-// 檔案版本：v1.7.0（2026-11-10）
+// 檔案版本：v1.8.0（2026-11-29）
+//   v1.8.0：報到統計（決策 BN～BQ）：「報到統計」卡片列出對內活動（已結束的也列），選實到算法 →
+//           查看統計（場次人數、報名未到名單、每人出席累計）、寫入整理副本「報到統計」分頁；
+//           活動卡片顯示副本工具版本狀態（決策 BR）
 //   v1.7.0：報到表範本（決策 BL）：精舍管理員「報到表範本」卡片（新增、修改、刪除、欄位排序）；
 //           承辦人在活動展開區選這場活動的範本；紙本報到表與報到表格依範本排欄
 //   v1.6.2：修正直接開啟（或重新整理）「四、法會報到」時，名冊合併來源卡片的連結空白：載入分頁時一併讀取精舍設定
@@ -29,7 +32,7 @@
 
 /* global obj頁面狀態, 呼叫平台, 取得頁面網址, 取得網址精舍代號, 取得元素, 跳脫HTML, 顯示區塊訊息, 執行操作,
           取得錯誤訊息, 顯示並捲到訊息, 完成卡片操作, 組合結果訊息, 狀態標HTML, obj狀態樣式, 找活動, 載入活動資料,
-          畫活動清單, 確認對話框, 建立報到表格 */
+          畫活動清單, 確認對話框, 建立報到表格, 產生副本工具HTML, 是否已停止 */
 /* exported 載入法會報到, 畫法會報到, 處理報到按鈕, 綁定法會報到事件 */
 
 // 本分頁的狀態
@@ -38,6 +41,7 @@ const obj報到分頁 = {
   obj展開: {},        // 活動ID → true（「場次名冊…」展開中）
   obj補登: {},        // 活動ID → { str場次, obj元件 }
   obj列印: {},        // 活動ID → { str場次, str網址 }
+  obj統計: {},        // 活動ID → { str算法, obj結果 }（v1.8.0 報到統計；重畫後還原）
   obj選場次: {},      // 活動ID → 下拉選單目前選的已下載場次（v1.5.0）
   obj顯示QR: {},      // 活動ID → true
   obj範本編輯: null   // 正在編輯的報到表範本 { str原名稱, str名稱, arr欄位 }（v1.7.0；null＝沒有在編輯）
@@ -158,6 +162,7 @@ function 畫法會報到() {
       ? '您沒有被指派這些對內活動的「開放報到」或「整理資料」權限。如需處理，請洽精舍管理員。'
       : '目前沒有進行中的對內活動。法會報到用在一支香、共修、培訓等「對內」活動。'}</p>`
     : `<ul class="卡片清單">${arr.map(產生報到卡片HTML).join('')}</ul>`;
+  str += 產生報到統計卡片HTML_();      // v1.8.0
   取得元素('內容_法會報到').innerHTML = str;
 
   // 還原 QR Code、展開的場次區與補登
@@ -265,6 +270,7 @@ function 產生報到卡片HTML(obj活動) {
     </div>
     <div class="活動資訊"><span>${跳脫HTML(obj活動.str日期顯示 || '')}</span><span>${跳脫HTML(str時段)}</span>
       ${obj活動.str副本網址 ? `<a href="${跳脫HTML(obj活動.str副本網址)}" target="_blank" rel="noopener">開啟整理副本</a>` : ''}</div>
+    ${產生副本工具HTML(obj活動)}
     ${str提示}
     <div class="報到操作列" style="display:flex;flex-wrap:wrap;gap:0.75rem 1.5rem;align-items:flex-start;justify-content:space-between">
       <div style="flex:1 1 16rem;min-width:0">${str報到}</div>
@@ -503,6 +509,8 @@ async function 處理報到按鈕(el按鈕) {
   const str活動ID = el按鈕.dataset.活動;
   const obj活動 = 找活動(str活動ID);
   if (!obj活動) return;
+  // v1.8.0：報到統計的按鈕在「報到統計」卡片（已結束的活動沒有報到卡片）
+  if (['查看統計', '寫入統計', '關閉統計'].indexOf(el按鈕.dataset.動作) !== -1) { await 處理統計按鈕_(el按鈕); return; }
   const fn位置 = function () { return 取得元素(`報到卡_${str活動ID}`); };
   const arr重載 = ['法會報到', '活動清單'];
   顯示區塊訊息(fn位置(), '');
@@ -939,6 +947,233 @@ async function 處理報到時段表單(el表單) {
 }
 
 
+/* ==================== 報到統計（v1.8.0，決策 BN～BQ） ==================== */
+
+/**
+ * ============================================================================
+ * 函式名稱：統計活動_（內部使用）
+ * 版本：v1.0.0（2026-11-29）
+ * ----------------------------------------------------------------------------
+ * 用途：「報到統計」卡片列出的活動：對內活動、登入者可以整理資料（後端 obj可做.bool統計），
+ *       已結束、取消的也列（統計最常在活動結束後看）；進行中的排前面，再依日期新到舊。
+ * 參數：無
+ * 傳回：{Object[]}
+ * ============================================================================
+ */
+function 統計活動_() {
+  return obj頁面狀態.arr活動.filter(function (o) {
+    return o.str活動類型 === '對內' && o.obj可做 && o.obj可做.bool統計;
+  }).sort(function (a, b) {
+    const int停a = 是否已停止(a.str活動狀態) ? 1 : 0, int停b = 是否已停止(b.str活動狀態) ? 1 : 0;
+    return (int停a - int停b) || String(b.str活動日期 || '').localeCompare(String(a.str活動日期 || ''));
+  });
+}
+
+
+/**
+ * ============================================================================
+ * 函式名稱：活動時段數_（內部使用）
+ * 版本：v1.0.0（2026-11-29）
+ * ----------------------------------------------------------------------------
+ * 用途：活動的報到時段數（主控台「報到時段」以「；」分隔；空白＝不分時段＝1）。
+ *       2 個以上才讓承辦人選實到算法。
+ * 參數：obj活動 {Object}
+ * 傳回：{number}
+ * ============================================================================
+ */
+function 活動時段數_(obj活動) {
+  const str = String(((obj活動 || {}).obj報到 || {}).str報到時段 || '').trim();
+  if (str === '') return 1;
+  const int數 = str.split(/[；;\n]/).filter(function (x) { return x.trim() !== ''; }).length;
+  return int數 >= 2 ? int數 : 1;
+}
+
+
+/**
+ * ============================================================================
+ * 函式名稱：產生報到統計卡片HTML_（內部使用）
+ * 版本：v1.0.0（2026-11-29）
+ * ----------------------------------------------------------------------------
+ * 用途：「報到統計」卡片：每場對內活動一列（名稱、狀態、算法選擇、查看統計、寫入整理副本），
+ *       查看過的統計顯示在該列下方（重畫後還原）。
+ * 參數：無
+ * 傳回：{string} HTML
+ * ============================================================================
+ */
+function 產生報到統計卡片HTML_() {
+  const arr = 統計活動_();
+  let str = `<section class="卡片" id="卡片_報到統計">
+    <h3>報到統計</h3>
+    <p class="小字" style="margin-top:0">依各場次名冊與報到紀錄（刷碼、表格、補登）統計：<strong>一、場次人數</strong>、<strong>二、報名未到名單</strong>（附電話，方便關懷）、
+      <strong>三、每人出席累計</strong>。已結束的活動也可以看。請假（取消參加）的人不算報名未到；取消的場次照列但不算。</p>`;
+  if (arr.length === 0) {
+    return str + '<p class="空白提示">沒有您可以看統計的對內活動（需要是這場活動的承辦人，或精舍管理員）。</p></section>';
+  }
+  str += '<ul class="卡片清單">';
+  arr.forEach(function (o) {
+    const str編號 = 跳脫HTML(o.str活動ID);
+    const obj存 = obj報到分頁.obj統計[o.str活動ID] || {};
+    const bool分時段 = 活動時段數_(o) >= 2;
+    const str算法 = obj存.str算法 || (bool分時段 ? '時段' : '場次');
+    const str選單 = bool分時段
+      ? `<label class="小字" style="display:inline-flex;align-items:center;gap:0.25rem">實到算法
+          <select class="輸入" data-統計算法="${str編號}" aria-label="實到算法" style="width:auto;min-width:0;flex:none;font-size:0.875rem;padding:0.2rem 0.4rem">
+            <option value="時段" ${str算法 === '時段' ? 'selected' : ''}>時段：各時段分開算</option>
+            <option value="場次" ${str算法 === '場次' ? 'selected' : ''}>場次：來過任一時段就算到</option>
+          </select></label>`
+      : '<span class="小字">不分時段：每個場次來了就算到</span>';
+    str += `<li class="卡片" id="統計卡_${str編號}">
+      <div class="活動標題列">
+        <span class="活動名稱">${跳脫HTML(o.str活動名稱)}</span>
+        <span class="活動代號">${str編號}</span>
+        ${狀態標HTML(o.str活動狀態, obj狀態樣式[o.str活動狀態] || '')}
+      </div>
+      <div class="活動資訊"><span>${跳脫HTML(o.str日期顯示 || '')}</span>
+        ${o.str副本網址 ? `<a href="${跳脫HTML(o.str副本網址)}" target="_blank" rel="noopener">開啟整理副本</a>` : ''}</div>
+      <div class="活動操作" style="align-items:center">
+        ${str選單}
+        <button type="button" class="按鈕 小 主要" data-動作="查看統計" data-活動="${str編號}">查看統計</button>
+        <button type="button" class="按鈕 小" data-動作="寫入統計" data-活動="${str編號}">寫入整理副本</button>
+        ${obj存.obj結果 ? `<button type="button" class="按鈕 小" data-動作="關閉統計" data-活動="${str編號}">收起</button>` : ''}
+      </div>
+      <div id="統計結果_${str編號}">${obj存.obj結果 ? 產生統計結果HTML_(obj存.obj結果) : ''}</div>
+    </li>`;
+  });
+  return str + '</ul></section>';
+}
+
+
+/**
+ * ============================================================================
+ * 函式名稱：產生統計結果HTML_（內部使用）
+ * 版本：v1.0.0（2026-11-29）
+ * ----------------------------------------------------------------------------
+ * 用途：把 event.讀取報到統計 的結果畫成三個表格：
+ *   一、場次人數：日期｜場次｜（時段）｜報名｜報名已到｜報名未到｜請假｜未報名到場｜實到｜出席率
+ *   二、報名未到名單：依場次分組，姓名｜法名｜未到｜電話｜義工組別
+ *   三、每人出席累計：姓名｜法名｜報名場次｜出席場次｜（報名時段｜出席時段）｜出席率｜全勤｜未到場次
+ * 參數：obj結果 {Object}
+ * 傳回：{string} HTML
+ * ============================================================================
+ */
+function 產生統計結果HTML_(obj結果) {
+  const bool分時段 = !!obj結果.bool分時段;
+  const o總 = obj結果.obj總計 || {};
+  const fn格 = function (v, bool數) { return `<td${bool數 ? ' class="數"' : ''}>${跳脫HTML(v === undefined || v === null ? '' : String(v))}</td>`; };
+  let str = `<div class="統計結果">
+    <p class="小字">實到算法：<strong>${跳脫HTML(obj結果.str算法說明 || obj結果.str算法 || '')}</strong>。
+      共 ${Number(o總.int場次) || 0} 個場次（有效 ${Number(o總.int有效場次) || 0}）、${Number(o總.int人數) || 0} 人、全勤 ${Number(o總.int全勤) || 0} 人。
+      出席率＝報名已到 ÷（報名 − 請假）。</p>`;
+
+  // 一、場次人數
+  str += '<h4>一、場次人數</h4>';
+  const arr場次 = obj結果.arr場次 || [];
+  if (arr場次.length === 0) {
+    str += '<p class="空白提示">還沒有場次：請先在整理副本「法會報到 → 下載場次名冊」。</p>';
+  } else {
+    str += `<div class="統計捲動"><table class="重複表 統計表"><thead><tr><th>日期</th><th>場次</th>${bool分時段 ? '<th>時段</th>' : ''}
+      <th class="數">報名</th><th class="數">報名已到</th><th class="數">報名未到</th><th class="數">請假</th><th class="數">未報名到場</th><th class="數">實到</th><th class="數">出席率</th></tr></thead><tbody>`;
+    arr場次.forEach(function (s) {
+      const arr列 = s.arr列 || [];
+      const str註 = [s.str場次取消, s.bool有名冊 ? '' : '沒有名冊（只有報到紀錄）'].filter(Boolean).join('；');
+      arr列.forEach(function (r, i) {
+        const bool合計 = r.str時段 === '場次合計';
+        str += `<tr class="${s.str場次取消 ? '取消列' : ''}${bool合計 && bool分時段 ? ' 合計列' : ''}">
+          ${i === 0 ? `<td rowspan="${arr列.length}">${跳脫HTML(s.str日期)}</td><td rowspan="${arr列.length}">${跳脫HTML(s.str場次)}${str註 ? `<div class="小字 統計註">${跳脫HTML(str註)}</div>` : ''}</td>` : ''}
+          ${bool分時段 ? fn格(r.str時段) : ''}
+          ${fn格(r.int報名, true)}${fn格(r.int報名已到, true)}${fn格(r.int報名未到, true)}${fn格(r.int請假, true)}${fn格(r.int未報名到場, true)}${fn格(r.int實到, true)}${fn格(r.str出席率, true)}
+        </tr>`;
+      });
+    });
+    str += '</tbody></table></div>';
+  }
+
+  // 二、報名未到名單（依場次分組）
+  const arr未到 = obj結果.arr未到 || [];
+  str += `<h4>二、報名未到名單（${arr未到.length} 筆）</h4>`;
+  if (arr未到.length === 0) {
+    str += '<p class="空白提示">沒有報名未到的人。</p>';
+  } else {
+    str += `<div class="統計捲動"><table class="重複表 統計表"><thead><tr><th>日期</th><th>姓名</th><th>法名</th><th>未到</th><th>電話</th><th>義工組別</th></tr></thead><tbody>`;
+    let str上一場 = null;
+    arr未到.forEach(function (o) {
+      const bool新場 = o.str場次 !== str上一場;
+      str上一場 = o.str場次;
+      str += `<tr${bool新場 ? ' class="分組首列"' : ''}>${fn格(bool新場 ? o.str日期 || o.str場次 : '')}${fn格(o.str姓名)}${fn格(o.str法名)}${fn格(o.str未到)}${fn格(o.str電話)}${fn格(o.str義工組別)}</tr>`;
+    });
+    str += '</tbody></table></div>';
+  }
+
+  // 三、每人出席累計
+  const arr累計 = obj結果.arr累計 || [];
+  str += `<h4>三、每人出席累計（${arr累計.length} 人）</h4>`;
+  if (arr累計.length === 0) {
+    str += '<p class="空白提示">還沒有名冊或報到紀錄。</p>';
+  } else {
+    str += `<div class="統計捲動"><table class="重複表 統計表"><thead><tr><th>姓名</th><th>法名</th><th class="數">報名場次</th><th class="數">出席場次</th>
+      ${bool分時段 ? '<th class="數">報名時段</th><th class="數">出席時段</th>' : ''}<th class="數">出席率</th><th>全勤</th><th>未到場次</th></tr></thead><tbody>`;
+    arr累計.forEach(function (o) {
+      str += `<tr>${fn格(o.str姓名)}${fn格(o.str法名)}${fn格(o.int報名場次, true)}${fn格(o.int出席場次, true)}
+        ${bool分時段 ? fn格(o.int報名時段, true) + fn格(o.int出席時段, true) : ''}${fn格(o.str出席率, true)}${fn格(o.bool全勤 ? '✓' : '')}
+        ${fn格(o.int請假場次 ? [o.str未到場次, `請假 ${o.int請假場次} 場`].filter(Boolean).join('；') : o.str未到場次)}</tr>`;
+    });
+    str += '</tbody></table></div>';
+  }
+  return str + '</div>';
+}
+
+
+/**
+ * ============================================================================
+ * 函式名稱：處理統計按鈕_（內部使用）
+ * 版本：v1.0.0（2026-11-29）
+ * ----------------------------------------------------------------------------
+ * 用途：報到統計卡片的按鈕：
+ *   查看統計 → event.讀取報到統計（依選的算法），結果畫在該列下方
+ *   寫入統計 → event.寫入報到統計：整頁重建整理副本的「報到統計」分頁
+ *   關閉統計 → 收起
+ * 參數：el按鈕 {HTMLButtonElement}
+ * 傳回：{Promise<void>}
+ * ============================================================================
+ */
+async function 處理統計按鈕_(el按鈕) {
+  const str活動ID = el按鈕.dataset.活動;
+  const fn位置 = function () { return 取得元素(`統計卡_${str活動ID}`); };
+  const el選單 = document.querySelector(`select[data-統計算法="${CSS.escape(str活動ID)}"]`);
+  const str算法 = el選單 ? el選單.value : '';
+  const obj存 = obj報到分頁.obj統計[str活動ID] || {};
+  顯示區塊訊息(fn位置(), '');
+
+  switch (el按鈕.dataset.動作) {
+    case '查看統計':
+      await 執行操作(el按鈕, async function () {
+        const obj結果 = await 呼叫平台('event.讀取報到統計', { str活動ID: str活動ID, str算法: str算法 });
+        obj報到分頁.obj統計[str活動ID] = { str算法: obj結果.str算法, obj結果: obj結果 };
+        畫法會報到();
+        const el = 取得元素(`統計結果_${str活動ID}`);
+        if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, function (str訊息) { 顯示並捲到訊息(fn位置(), str訊息); });
+      break;
+
+    case '寫入統計':
+      await 執行操作(el按鈕, async function () {
+        const obj結果 = await 呼叫平台('event.寫入報到統計', { str活動ID: str活動ID, str算法: str算法 });
+        obj報到分頁.obj統計[str活動ID] = Object.assign({}, obj存, { str算法: str算法 || obj存.str算法 });
+        顯示並捲到訊息(fn位置(), 組合結果訊息(obj結果) + '\n請開啟整理副本，看「報到統計」分頁。', true);
+      }, function (str訊息) { 顯示並捲到訊息(fn位置(), str訊息); });
+      break;
+
+    case '關閉統計':
+      delete obj報到分頁.obj統計[str活動ID];
+      畫法會報到();
+      break;
+
+    default:
+      break;
+  }
+}
+
+
 /**
  * ============================================================================
  * 函式名稱：綁定法會報到事件
@@ -980,6 +1215,12 @@ function 綁定法會報到事件(el清單) {
   // v1.5.0：已下載場次下拉選單 → 只更新下方的按鈕區（補登表格不受影響）
   el清單.addEventListener('change', function (e) {
     const el = e.target;
+    // v1.8.0：報到統計的實到算法：記下來（重畫後保留選擇）
+    if (el.matches && el.matches('select[data-統計算法]')) {
+      const str編號 = el.dataset.統計算法;
+      obj報到分頁.obj統計[str編號] = Object.assign({}, obj報到分頁.obj統計[str編號] || {}, { str算法: el.value });
+      return;
+    }
     if (!el.matches || !el.matches('select[data-場次選單]')) return;
     const str活動ID = el.dataset.場次選單;
     obj報到分頁.obj選場次[str活動ID] = el.value;
