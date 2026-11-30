@@ -1,0 +1,115 @@
+<!doctype html>
+<!-- ===========================================================================
+  檔案名稱：event/self.html（學員自助報到頁）
+  所屬模組：法會活動（event）
+  檔案版本：v1.0.0（2026-11-30）
+  用途說明：
+    學員用自己的手機掃描現場張貼的「自助報到 QR Code」開啟本頁，輸入姓名（同名時選法名）就能報到，
+    不需要登入，也不需要報到志工（決策 BS～BW）。
+      · 分時段的活動依承辦人設定：只報「目前的時段」，或一次勾選多個時段
+      · 名單上沒有的人也可以報到（記為「未報名」，承辦人會再確認）
+      · 報到成功後可以按「幫另一位報到」（例如家人一起來）
+    網址：…/vihara-platform/event/self.html?site=精舍代號&c=自助報到碼（由法會活動網頁「四、法會報到」產生 QR Code）
+  後端動作：event.自助報到資訊、event.自助查詢、event.自助報到（不需登入，以自助報到碼驗證）
+  相依檔案：../core/shared/config.js、api.js、ui.js、base.css、self.js
+            （不載入 auth.js：學員不登入）
+=========================================================================== -->
+<html lang="zh-Hant-TW">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>自助報到｜精舍雲端服務平台</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Noto+Serif+TC:wght@700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../core/shared/base.css">
+  <style>
+    /* 手機優先、大字（長者也看得清楚） */
+    body { background: var(--色-底); font-size: 1.125rem; }
+    .自助頁 { max-width: 30rem; margin: 0 auto; padding: 1rem 1rem 3rem; }
+    .自助頁 h1 { font-family: var(--字-宋); color: var(--色-主深); font-size: 1.6rem; margin: 0.25rem 0 0.25rem; line-height: 1.35; }
+    .自助頁 .副標 { color: var(--色-淡字); margin: 0 0 1rem; font-size: 1rem; }
+    .自助框 { background: #fff; border: 1px solid var(--色-線); border-radius: 0.75rem; padding: 1.1rem; margin-bottom: 1rem; }
+    .自助框 h2 { font-size: 1.15rem; margin: 0 0 0.6rem; }
+    .自助頁 .輸入 { font-size: 1.25rem; padding: 0.7rem 0.8rem; width: 100%; box-sizing: border-box; }
+    .自助頁 .按鈕 { font-size: 1.15rem; padding: 0.75rem 1rem; width: 100%; margin-top: 0.75rem; min-height: 3rem; }
+    .自助頁 .按鈕.次要 { background: transparent; }
+    .候選鈕 { display: block; width: 100%; text-align: left; font-size: 1.15rem; padding: 0.85rem 1rem; margin: 0.5rem 0 0;
+              border: 1px solid var(--色-線); border-radius: 0.6rem; background: #fff; cursor: pointer; }
+    .候選鈕:hover, .候選鈕:focus { border-color: var(--色-主); outline: none; box-shadow: 0 0 0 2px var(--色-主淡, #dfe9e2); }
+    .候選鈕 .小字 { display: block; margin-top: 0.2rem; }
+    .時段選 { display: flex; align-items: center; gap: 0.6rem; padding: 0.6rem 0; border-bottom: 1px solid var(--色-線); font-size: 1.15rem; }
+    .時段選 input { width: 1.4rem; height: 1.4rem; }
+    .時段選.已到 { color: var(--色-淡字); }
+    .完成圖示 { font-size: 3.5rem; color: var(--色-主); text-align: center; margin: 0.25rem 0 0; line-height: 1; }
+    .完成文字 { text-align: center; font-size: 1.3rem; font-weight: 700; margin: 0.5rem 0; white-space: pre-line; }
+    .自助頁 .訊息 { white-space: pre-line; font-size: 1.05rem; }
+    .現在時段 { font-size: 1.15rem; font-weight: 700; color: var(--色-主深); }
+    .自助頁 .小字 { font-size: 0.95rem; color: var(--色-淡字); }
+  </style>
+</head>
+<body>
+  <main class="自助頁" aria-live="polite">
+    <h1 id="活動標題">自助報到</h1>
+    <p class="副標" id="副標"></p>
+
+    <!-- 狀態一：讀取中 -->
+    <p id="區_載入" class="載入中">正在讀取活動資訊…</p>
+
+    <!-- 狀態二：不能報到（連結失效、不在時間內、場次取消） -->
+    <div id="區_停止" class="自助框" hidden>
+      <p id="停止說明" class="訊息" role="alert" style="margin:0"></p>
+      <button type="button" class="按鈕" id="重新整理按鈕">重新整理</button>
+    </div>
+
+    <!-- 狀態三：輸入姓名 -->
+    <div id="區_姓名" hidden>
+      <div class="自助框">
+        <label id="場次選擇區" hidden style="display:block;margin-bottom:0.75rem">今天的場次
+          <select class="輸入" id="選擇場次"></select></label>
+        <p id="時段說明" style="margin:0 0 0.75rem"></p>
+        <form id="姓名表單" autocomplete="off" novalidate>
+          <label for="輸入姓名" style="display:block;margin-bottom:0.35rem">請輸入您的姓名</label>
+          <input class="輸入" id="輸入姓名" maxlength="20" autocomplete="name" enterkeyhint="go">
+          <button type="submit" class="按鈕 主要" id="查詢按鈕">下一步</button>
+        </form>
+      </div>
+      <p class="小字">掃描現場 QR Code 即可報到，不需要登入。請只幫自己（或同行的家人）報到。</p>
+    </div>
+
+    <!-- 狀態四：選擇是哪一位、確認報到 -->
+    <div id="區_確認" hidden>
+      <div class="自助框">
+        <h2 id="確認標題">請選擇您的法名</h2>
+        <div id="候選清單"></div>
+        <div id="新人區" hidden>
+          <p class="訊息" style="margin:0.25rem 0 0.75rem" id="新人說明"></p>
+          <label for="輸入法名" style="display:block;margin-bottom:0.35rem">法名（沒有可以空白）</label>
+          <input class="輸入" id="輸入法名" maxlength="20">
+        </div>
+        <div id="時段區" hidden style="margin-top:0.75rem"></div>
+        <button type="button" class="按鈕 主要" id="報到按鈕" hidden>確認報到</button>
+        <button type="button" class="按鈕 次要" id="返回按鈕">重新輸入姓名</button>
+      </div>
+    </div>
+
+    <!-- 狀態五：完成 -->
+    <div id="區_完成" hidden>
+      <div class="自助框">
+        <p class="完成圖示" aria-hidden="true">✓</p>
+        <p class="完成文字" id="完成文字"></p>
+        <p class="小字" id="完成時間" style="text-align:center"></p>
+        <button type="button" class="按鈕" id="再報一位按鈕">幫另一位報到</button>
+      </div>
+    </div>
+
+    <p id="自助訊息" class="訊息" role="status" hidden></p>
+  </main>
+
+  <script src="../core/shared/config.js"></script>
+  <script src="../core/shared/api.js"></script>
+  <script src="../core/shared/ui.js"></script>
+  <script src="self.js?v=1.0.0"></script>
+</body>
+</html>

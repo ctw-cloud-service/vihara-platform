@@ -2,7 +2,9 @@
 // 檔案名稱：event/法會報到.js
 // 所屬模組：法會活動（event）
 // 所屬層級：前端／法會活動頁「四、法會報到」分頁
-// 檔案版本：v1.8.0（2026-11-29）
+// 檔案版本：v1.9.0（2026-11-30）
+//   v1.9.0：學員自助報到（決策 BS～BW）：報到卡片「學員自助報到」區——開放／更換／關閉、報到方式（時段／勾選）、
+//           QR Code、列印 A4 張貼海報、複製連結
 //   v1.8.0：報到統計（決策 BN～BQ）：「報到統計」卡片列出對內活動（已結束的也列），選實到算法 →
 //           查看統計（場次人數、報名未到名單、每人出席累計）、寫入整理副本「報到統計」分頁；
 //           活動卡片顯示副本工具版本狀態（決策 BR）
@@ -42,6 +44,7 @@ const obj報到分頁 = {
   obj補登: {},        // 活動ID → { str場次, obj元件 }
   obj列印: {},        // 活動ID → { str場次, str網址 }
   obj統計: {},        // 活動ID → { str算法, obj結果 }（v1.8.0 報到統計；重畫後還原）
+  obj顯示自助QR: {},  // 活動ID → true（v1.9.0 學員自助報到）
   obj選場次: {},      // 活動ID → 下拉選單目前選的已下載場次（v1.5.0）
   obj顯示QR: {},      // 活動ID → true
   obj範本編輯: null   // 正在編輯的報到表範本 { str原名稱, str名稱, arr欄位 }（v1.7.0；null＝沒有在編輯）
@@ -85,6 +88,46 @@ function 報到網址(str報到碼) {
   const obj網址 = new URL(取得頁面網址('event/checkin.html', 取得網址精舍代號()));
   if (str報到碼) obj網址.searchParams.set('code', str報到碼);
   return obj網址.href;
+}
+
+
+/**
+ * ============================================================================
+ * 函式名稱：自助報到網址
+ * 版本：v1.0.0（2026-11-30）
+ * ----------------------------------------------------------------------------
+ * 用途：學員自助報到頁網址（self.html?site=精舍代號&c=自助報到碼），印在現場 QR Code 上（決策 BS）。
+ * 參數：str自助碼 {string}
+ * 傳回：{string}
+ * ============================================================================
+ */
+function 自助報到網址(str自助碼) {
+  const obj網址 = new URL(取得頁面網址('event/self.html', 取得網址精舍代號()));
+  obj網址.searchParams.set('c', str自助碼 || '');
+  return obj網址.href;
+}
+
+
+/**
+ * ============================================================================
+ * 函式名稱：載入QR程式庫_（內部使用）
+ * 版本：v1.0.0（2026-11-30）
+ * ----------------------------------------------------------------------------
+ * 用途：第一次需要 QR Code 時才載入程式庫（志工報到 QR Code 與自助報到 QR Code 共用）。
+ * 傳回：{Promise<void>}
+ * 例外：載入失敗（網路或擋廣告外掛）
+ * ============================================================================
+ */
+async function 載入QR程式庫_() {
+  if (window.QRCode) return;
+  objQR載入中_ = objQR載入中_ || new Promise(function (fn完成, fn失敗) {
+    const el程式 = document.createElement('script');
+    el程式.src = strQR程式庫網址_;
+    el程式.onload = fn完成;
+    el程式.onerror = function () { objQR載入中_ = null; fn失敗(new Error('載入失敗')); };
+    document.head.appendChild(el程式);
+  });
+  await objQR載入中_;
 }
 
 
@@ -168,6 +211,7 @@ function 畫法會報到() {
   // 還原 QR Code、展開的場次區與補登
   arr.forEach(function (o) {
     if (obj報到分頁.obj顯示QR[o.str活動ID]) 畫QR(o.str活動ID);
+    if (obj報到分頁.obj顯示自助QR[o.str活動ID]) 畫自助QR(o.str活動ID);     // v1.9.0
     if (obj報到分頁.obj展開[o.str活動ID] && obj報到分頁.obj場次[o.str活動ID]) 畫場次區(o.str活動ID);
     const obj補 = obj報到分頁.obj補登[o.str活動ID];
     if (obj補 && obj報到分頁.obj展開[o.str活動ID]) 開始補登(o.str活動ID, obj補.str場次);
@@ -276,6 +320,7 @@ function 產生報到卡片HTML(obj活動) {
       <div style="flex:1 1 16rem;min-width:0">${str報到}</div>
       ${obj活動.obj可做.bool整理 ? 產生卡片合併HTML_(obj活動) : ''}
     </div>
+    ${產生自助報到HTML_(obj活動)}
     ${obj活動.obj可做.bool整理 ? `<details class="展開" data-報到展開="${str編號}" ${obj報到分頁.obj展開[obj活動.str活動ID] ? 'open' : ''} style="margin-top:0.75rem">
       <summary><span class="按鈕 小">報到時段、報到表範本、列印與補登</span></summary>
       <div class="展開內容" id="場次區_${str編號}"><p class="載入中">正在讀取場次…</p></div>
@@ -458,6 +503,177 @@ function 開始補登(str活動ID, str場次) {
 
 /**
  * ============================================================================
+ * 函式名稱：產生自助報到HTML_（內部使用）
+ * 版本：v1.0.0（2026-11-30）
+ * ----------------------------------------------------------------------------
+ * 用途：報到卡片的「學員自助報到」區（決策 BS～BW）。有「開放報到」權限的人可開放、更換、關閉、改報到方式；
+ *       開放後可顯示 QR Code、列印 A4 張貼海報、複製連結。收件中也能先開放、先列印（開放報到後才有效）。
+ * 參數：obj活動 {Object}
+ * 傳回：{string} HTML（不能操作、也沒有開放時空字串）
+ * ============================================================================
+ */
+function 產生自助報到HTML_(obj活動) {
+  const str編號 = 跳脫HTML(obj活動.str活動ID);
+  const obj報到 = obj活動.obj報到 || {};
+  const str碼 = obj報到.str自助報到碼 || '';
+  const bool可開放 = obj活動.obj可做.bool報到;
+  if (!bool可開放 && !str碼) return '';
+  const bool報到中 = obj活動.str活動狀態 === '報到中';
+  const bool分時段 = !!obj報到.str報到時段 && obj報到.str報到時段.split(/[；;\n]/).filter(function (x) { return x.trim(); }).length >= 2;
+  const str方式 = obj報到.str自助報到方式 || '時段';
+  const str選單 = bool分時段 && bool可開放
+    ? `<label class="小字" style="display:inline-flex;align-items:center;gap:0.25rem">報到方式
+        <select class="輸入" data-自助方式="${str編號}" aria-label="自助報到方式" style="width:auto;min-width:0;flex:none;font-size:0.875rem;padding:0.2rem 0.4rem">
+          <option value="時段" ${str方式 === '時段' ? 'selected' : ''}>各時段分開報到</option>
+          <option value="勾選" ${str方式 === '勾選' ? 'selected' : ''}>一次勾選多個時段</option>
+        </select></label>`
+    : (bool分時段 ? `<span class="小字">報到方式：${str方式 === '勾選' ? '一次勾選多個時段' : '各時段分開報到'}</span>` : '');
+
+  let str內容;
+  if (str碼) {
+    str內容 = `<div class="活動操作" style="align-items:center;margin-top:0.35rem">
+        ${str選單}
+        <button type="button" class="按鈕 小" data-動作="自助QR" data-活動="${str編號}">${obj報到分頁.obj顯示自助QR[obj活動.str活動ID] ? '隱藏' : '顯示'} QR Code</button>
+        <button type="button" class="按鈕 小 主要" data-動作="列印自助QR" data-活動="${str編號}">列印張貼用 QR Code</button>
+        <button type="button" class="按鈕 小" data-動作="複製自助網址" data-活動="${str編號}">複製連結</button>
+        ${bool可開放 ? `<button type="button" class="按鈕 小" data-動作="更換自助" data-活動="${str編號}">更換…</button>
+        <button type="button" class="按鈕 小 警示" data-動作="關閉自助" data-活動="${str編號}">關閉…</button>` : ''}
+      </div>
+      ${bool報到中 ? '' : '<p class="小字" style="margin:0.35rem 0 0;color:var(--色-警示)">目前還沒開放報到：按「開放報到」後 QR Code 才有效（可以先列印）。</p>'}
+      <div class="QR區" id="自助QR_${str編號}"></div>`;
+  } else {
+    str內容 = `<div class="活動操作" style="align-items:center;margin-top:0.35rem">
+        ${str選單}
+        <button type="button" class="按鈕 小" data-動作="開放自助" data-活動="${str編號}">開放自助報到</button>
+      </div>`;
+  }
+  return `<div class="自助報到區" style="margin-top:0.75rem;padding-top:0.6rem;border-top:1px dashed var(--色-線)">
+    <strong>學員自助報到</strong>
+    <span class="小字">${str碼 ? '已開放：學員用自己的手機掃描現場的 QR Code，輸入姓名就能報到（記「自助」）。' : '開放後產生 QR Code，張貼在報到處；學員用自己的手機掃描、輸入姓名報到，不用經過志工。'}</span>
+    ${str內容}
+  </div>`;
+}
+
+
+/**
+ * ============================================================================
+ * 函式名稱：產生QR圖片_（內部使用）
+ * 版本：v1.0.0（2026-11-30）
+ * ----------------------------------------------------------------------------
+ * 用途：把文字轉成 QR Code 圖片（PNG 資料網址），列印海報用。
+ * 參數：str文字 {string}；int寬 {number}
+ * 傳回：{Promise<string>} data:image/png;base64,…
+ * 例外：程式庫載入失敗、瀏覽器不支援畫布
+ * ============================================================================
+ */
+async function 產生QR圖片_(str文字, int寬) {
+  await 載入QR程式庫_();
+  const el暫存 = document.createElement('div');
+  // eslint-disable-next-line no-new, no-undef
+  new QRCode(el暫存, { text: str文字, width: int寬, height: int寬, correctLevel: QRCode.CorrectLevel.M });
+  const el畫布 = el暫存.querySelector('canvas');
+  if (!el畫布) throw new Error('瀏覽器不支援');
+  return el畫布.toDataURL('image/png');
+}
+
+
+/**
+ * ============================================================================
+ * 函式名稱：畫自助QR
+ * 版本：v1.0.0（2026-11-30）
+ * ----------------------------------------------------------------------------
+ * 用途：在卡片顯示自助報到的 QR Code 與連結（可直接用平板展示給學員掃描）。
+ * 參數：str活動ID {string}
+ * 傳回：{Promise<void>}
+ * ============================================================================
+ */
+async function 畫自助QR(str活動ID) {
+  const el = 取得元素(`自助QR_${str活動ID}`);
+  const obj活動 = 找活動(str活動ID) || {};
+  const str碼 = (obj活動.obj報到 || {}).str自助報到碼 || '';
+  if (!el || !str碼) return;
+  el.innerHTML = '<p class="載入中 小字">產生 QR Code…</p>';
+  try {
+    await 載入QR程式庫_();
+    el.innerHTML = '';
+    // eslint-disable-next-line no-new, no-undef
+    new QRCode(el, { text: 自助報到網址(str碼), width: 168, height: 168 });
+    const el說明 = document.createElement('p');
+    el說明.className = '小字';
+    el說明.textContent = `學員掃描後輸入姓名即可報到。連結：${自助報到網址(str碼)}`;
+    el.appendChild(el說明);
+  } catch (err) {
+    el.innerHTML = `<p class="小字">無法產生 QR Code（網路或擋廣告外掛）。連結：${跳脫HTML(自助報到網址(str碼))}</p>`;
+  }
+}
+
+
+/**
+ * ============================================================================
+ * 函式名稱：列印自助QR
+ * 版本：v1.0.0（2026-11-30）
+ * ----------------------------------------------------------------------------
+ * 用途：開新視窗產生 A4 張貼海報（活動名稱、大 QR Code、三個步驟、報到方式說明），自動開啟列印。
+ *       先開視窗再產生 QR Code（避免瀏覽器擋下彈出視窗）。
+ * 參數：str活動ID {string}；fn錯誤 {Function} 顯示錯誤訊息
+ * 傳回：{Promise<void>}
+ * ============================================================================
+ */
+async function 列印自助QR(str活動ID, fn錯誤) {
+  const obj活動 = 找活動(str活動ID) || {};
+  const obj報到 = obj活動.obj報到 || {};
+  const str碼 = obj報到.str自助報到碼 || '';
+  if (!str碼) return;
+  const win = window.open('', '_blank');
+  if (!win) { fn錯誤('瀏覽器擋下了新視窗，請允許本網站開啟彈出式視窗後再按一次。'); return; }
+  win.document.write('<p style="font-family:sans-serif">正在產生 QR Code…</p>');
+  try {
+    const strQR = await 產生QR圖片_(自助報到網址(str碼), 640);
+    const bool分時段 = !!obj報到.str報到時段 && obj報到.str報到時段.split(/[；;\n]/).filter(function (x) { return x.trim(); }).length >= 2;
+    const str方式 = !bool分時段 ? '' : (obj報到.str自助報到方式 === '勾選'
+      ? '可以一次勾選要參加的時段。' : '每個時段開始前 30 分鐘起，各掃描報到一次。');
+    const el匾額 = 取得元素('匾額文字');     // 頁首匾額（登入後寫入精舍名稱）
+    const str精舍 = el匾額 && el匾額.textContent !== '法會活動' ? el匾額.textContent.trim() : '';
+    win.document.open();
+    win.document.write(`<!doctype html><html lang="zh-Hant-TW"><head><meta charset="utf-8"><title>${跳脫HTML(obj活動.str活動名稱)} 自助報到 QR Code</title>
+      <style>
+        @page { size: A4 portrait; margin: 14mm; }
+        body { font-family: "Noto Sans TC", "Microsoft JhengHei", sans-serif; color: #1F2A24; text-align: center; margin: 0; }
+        .精舍 { font-size: 16pt; color: #555; margin: 6mm 0 0; }
+        h1 { font-size: 30pt; margin: 3mm 0 2mm; }
+        h2 { font-size: 40pt; margin: 0 0 6mm; color: #2E5248; letter-spacing: 0.2em; }
+        img { width: 120mm; height: 120mm; image-rendering: pixelated; }
+        ol { text-align: left; display: inline-block; font-size: 18pt; line-height: 1.7; margin: 6mm 0 0; padding-left: 1.4em; }
+        .說明 { font-size: 14pt; color: #444; margin: 4mm 0 0; }
+        .網址 { font-size: 9pt; color: #888; margin-top: 8mm; word-break: break-all; }
+        @media screen { body { padding: 10mm; } .列印鈕 { font-size: 14pt; padding: 6px 18px; margin-bottom: 8mm; } }
+        @media print { .列印鈕 { display: none; } }
+      </style></head><body>
+      <button class="列印鈕" onclick="window.print()">列印</button>
+      ${str精舍 ? `<p class="精舍">${跳脫HTML(str精舍)}</p>` : ''}
+      <h1>${跳脫HTML(obj活動.str活動名稱)}</h1>
+      <h2>自助報到</h2>
+      <img src="${strQR}" alt="自助報到 QR Code">
+      <div><ol>
+        <li>用手機相機掃描上方 QR Code</li>
+        <li>輸入您的姓名（同名時選法名）</li>
+        <li>按「確認報到」，出現 ✓ 就完成了</li>
+      </ol></div>
+      ${str方式 ? `<p class="說明">${跳脫HTML(str方式)}</p>` : ''}
+      <p class="說明">沒有手機或無法掃描，請到報到台由志工協助。</p>
+      <p class="網址">${跳脫HTML(自助報到網址(str碼))}</p>
+      <script>window.onload = function () { setTimeout(function () { window.print(); }, 300); };<\/script>
+      </body></html>`);
+    win.document.close();
+  } catch (err) {
+    win.close();
+    fn錯誤('無法產生 QR Code（網路或擋廣告外掛），請改用「複製連結」。');
+  }
+}
+
+
+/**
+ * ============================================================================
  * 函式名稱：畫QR
  * 版本：v1.0.0（2026-11-07）
  * ----------------------------------------------------------------------------
@@ -471,16 +687,7 @@ async function 畫QR(str活動ID) {
   if (!el) return;
   el.innerHTML = '<p class="載入中 小字">產生 QR Code…</p>';
   try {
-    if (!window.QRCode) {
-      objQR載入中_ = objQR載入中_ || new Promise(function (fn完成, fn失敗) {
-        const el程式 = document.createElement('script');
-        el程式.src = strQR程式庫網址_;
-        el程式.onload = fn完成;
-        el程式.onerror = function () { objQR載入中_ = null; fn失敗(new Error('載入失敗')); };
-        document.head.appendChild(el程式);
-      });
-      await objQR載入中_;
-    }
+    await 載入QR程式庫_();     // v1.9.0：與自助報到 QR Code 共用
     el.innerHTML = '';
     // eslint-disable-next-line no-new, no-undef
     const obj活動 = 找活動(str活動ID) || {};
@@ -552,6 +759,50 @@ async function 處理報到按鈕(el按鈕) {
       if (obj報到分頁.obj顯示QR[str活動ID]) 畫QR(str活動ID);
       else 取得元素(`QR_${str活動ID}`).innerHTML = '';
       break;
+
+    // ── v1.9.0：學員自助報到 ──
+    case '開放自助': {
+      const el選單 = document.querySelector(`select[data-自助方式="${CSS.escape(str活動ID)}"]`);
+      完成卡片操作(el按鈕, 'event.設定自助報到', { str活動ID: str活動ID, str動作: '開放', str方式: el選單 ? el選單.value : '' }, arr重載, fn位置);
+      break;
+    }
+
+    case '更換自助': {
+      const bool = await 確認對話框(`更換「${obj活動.str活動名稱}」的自助報到 QR Code？`,
+        '<p>QR Code 外流（例如被拍照傳出去）時使用。換了之後，<strong>已張貼的 QR Code 立即失效</strong>，要重新列印張貼。</p>', '更換');
+      if (bool) 完成卡片操作(el按鈕, 'event.設定自助報到', { str活動ID: str活動ID, str動作: '更換' }, arr重載, fn位置);
+      break;
+    }
+
+    case '關閉自助': {
+      const bool = await 確認對話框(`關閉「${obj活動.str活動名稱}」的自助報到？`,
+        '<p>已張貼的 QR Code 失效，學員不能再自助報到；報到志工照常可以報到。已有的報到紀錄都保留。</p>', '關閉');
+      if (bool) 完成卡片操作(el按鈕, 'event.設定自助報到', { str活動ID: str活動ID, str動作: '關閉' }, arr重載, fn位置);
+      break;
+    }
+
+    case '自助QR':
+      obj報到分頁.obj顯示自助QR[str活動ID] = !obj報到分頁.obj顯示自助QR[str活動ID];
+      el按鈕.textContent = `${obj報到分頁.obj顯示自助QR[str活動ID] ? '隱藏' : '顯示'} QR Code`;
+      if (obj報到分頁.obj顯示自助QR[str活動ID]) 畫自助QR(str活動ID);
+      else 取得元素(`自助QR_${str活動ID}`).innerHTML = '';
+      break;
+
+    case '列印自助QR':
+      列印自助QR(str活動ID, function (str訊息) { 顯示並捲到訊息(fn位置(), str訊息); });
+      break;
+
+    case '複製自助網址': {
+      const str網址 = 自助報到網址((obj活動.obj報到 || {}).str自助報到碼 || '');
+      const str文字 = `「${obj活動.str活動名稱}」自助報到\n用手機開啟後輸入姓名即可報到：${str網址}`;
+      try {
+        await navigator.clipboard.writeText(str文字);
+        顯示區塊訊息(fn位置(), '已複製自助報到連結。', true);
+      } catch (err) {
+        顯示區塊訊息(fn位置(), `無法自動複製，請手動複製：\n${str文字}`, true);
+      }
+      break;
+    }
 
     case '重讀場次':
       載入場次區(str活動ID);
@@ -1215,6 +1466,19 @@ function 綁定法會報到事件(el清單) {
   // v1.5.0：已下載場次下拉選單 → 只更新下方的按鈕區（補登表格不受影響）
   el清單.addEventListener('change', function (e) {
     const el = e.target;
+    // v1.9.0：自助報到方式：已開放時直接儲存（QR Code 不變）；還沒開放時只是開放前的選擇
+    if (el.matches && el.matches('select[data-自助方式]')) {
+      const str編號 = el.dataset.自助方式;
+      const obj活動 = 找活動(str編號);
+      if (obj活動 && (obj活動.obj報到 || {}).str自助報到碼) {
+        // 不傳 el 給 完成卡片操作（它會改按鈕文字，會清掉下拉選單的選項），改自己停用、完成後還原
+        el.disabled = true;
+        Promise.resolve(完成卡片操作(null, 'event.設定自助報到', { str活動ID: str編號, str動作: '開放', str方式: el.value },
+          ['法會報到', '活動清單'], function () { return 取得元素(`報到卡_${str編號}`); }))
+          .finally(function () { if (el.isConnected) el.disabled = false; });
+      }
+      return;
+    }
     // v1.8.0：報到統計的實到算法：記下來（重畫後保留選擇）
     if (el.matches && el.matches('select[data-統計算法]')) {
       const str編號 = el.dataset.統計算法;
