@@ -2,7 +2,8 @@
 <!-- ===========================================================================
   檔案名稱：event/self.html（學員自助報到頁）
   所屬模組：法會活動（event）
-  檔案版本：v1.0.0（2026-11-30）
+  檔案版本：v1.1.0（2026-11-30）
+    v1.1.0：練習連結（&p=1）橘色橫幅（決策 BZ）
   用途說明：
     學員用自己的手機掃描現場張貼的「自助報到 QR Code」開啟本頁，輸入姓名（同名時選法名）就能報到，
     不需要登入，也不需要報到志工（決策 BS～BW）。
@@ -47,12 +48,14 @@
     .自助頁 .訊息 { white-space: pre-line; font-size: 1.05rem; }
     .現在時段 { font-size: 1.15rem; font-weight: 700; color: var(--色-主深); }
     .自助頁 .小字 { font-size: 0.95rem; color: var(--色-淡字); }
+    .練習橫幅 { background: #FFF1D6; border: 2px dashed #F2A93B; color: #7A4B00; padding: 0.6rem 0.8rem; border-radius: 0.5rem; margin: 0 0 1rem; }
   </style>
 </head>
 <body>
   <main class="自助頁" aria-live="polite">
     <h1 id="活動標題">自助報到</h1>
     <p class="副標" id="副標"></p>
+    <p id="練習橫幅" class="練習橫幅" role="status" hidden>練習連結：不限時間、可選任何場次；<strong>紀錄不算數</strong>。</p>
 
     <!-- 狀態一：讀取中 -->
     <p id="區_載入" class="載入中">正在讀取活動資訊…</p>
@@ -110,6 +113,6 @@
   <script src="../core/shared/config.js"></script>
   <script src="../core/shared/api.js"></script>
   <script src="../core/shared/ui.js"></script>
-  <script src="self.js?v=1.0.0"></script>
+  <script src="self.js?v=1.1.0"></script>
 </body>
 </html>

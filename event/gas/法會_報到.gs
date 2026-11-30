@@ -2,7 +2,9 @@
 // 檔案名稱：法會_報到.gs
 // 所屬模組：法會活動（event）
 // 所屬層級：模組／服務層＋控制層
-// 檔案版本：v1.4.0（2026-11-30）
+// 檔案版本：v1.5.0（2026-11-30）
+//   v1.5.0：志工練習模式與選擇場次（決策 BX、BY）：練習紀錄寫在「報到紀錄_練習」分頁（不算數、可清除）；
+//           志工可選任一已下載的場次（預設今天）；action 清除練習報到
 //   v1.4.0：寫入報到_ 的備註依情境 str紀錄備註（學員自助報到記「自助報到」，法會_自助報到.gs）；報到方式加「自助」
 //   v1.3.0：報到表格依這場活動的「報到表範本」排欄：傳回 arr欄位，每列附 obj欄（範本中名冊其他欄的文字）（決策 BL）
 //   v1.2.1：表格備註加副會長回報
@@ -47,6 +49,7 @@
 // ----------------------------------------------------------------------------
 const obj報到格式 = Object.freeze({
   str紀錄分頁: '報到紀錄',
+  str練習分頁: '報到紀錄_練習',       // v1.5.0：練習模式的紀錄（不算數，承辦人可清除）
   arr紀錄欄位: Object.freeze(['紀錄ID', '場次', '場次日期', '時段', '人員鍵', '學員編號', '姓名', '法名',
     '報名狀態', '報到方式', '動作', '報到時間', '報到人員', '使用裝置', '備註']),
   obj動作: Object.freeze({
@@ -418,17 +421,21 @@ function 組合場次取消說明_(str場次, obj取消) {
  * 傳回：{Sheet|null}
  * ============================================================================
  */
-function 取得報到紀錄分頁_(obj副本, bool建立) {
+function 取得報到紀錄分頁_(obj副本, bool建立, str分頁名) {
   const cfg = obj報到格式;
-  let obj分頁 = obj副本.getSheetByName(cfg.str紀錄分頁);
+  const str名 = str分頁名 || cfg.str紀錄分頁;      // v1.5.0：練習模式用「報到紀錄_練習」
+  let obj分頁 = obj副本.getSheetByName(str名);
   if (obj分頁 || !bool建立) return obj分頁;
-  obj分頁 = obj副本.insertSheet(cfg.str紀錄分頁, obj副本.getSheets().length);
+  obj分頁 = obj副本.insertSheet(str名, obj副本.getSheets().length);
   obj分頁.getRange(1, 1, 1, cfg.arr紀錄欄位.length).setValues([cfg.arr紀錄欄位.slice()]).setFontWeight('bold');
   obj分頁.setFrozenRows(1);
-  obj分頁.getRange(1, 1).setNote(
-    '法會報到的紀錄（刷碼、表格打勾、紙本補登都寫在這裡），只新增、不刪除。\n'
-    + '同一人同一場次同一時段以最後一筆為準：「動作」是「取消報到」就表示取消。\n'
-    + '要更正請在法會活動網頁補登（打勾或取消），不要直接改這裡。');
+  obj分頁.getRange(1, 1).setNote(str名 === cfg.str練習分頁
+    ? '練習模式的報到紀錄（志工練習、自助報到練習連結），不算正式報到，也不算進報到統計。\n'
+      + '承辦人可在法會活動網頁按「清除練習紀錄」刪除這一頁。'
+    : '法會報到的紀錄（刷碼、表格打勾、紙本補登都寫在這裡），只新增、不刪除。\n'
+      + '同一人同一場次同一時段以最後一筆為準：「動作」是「取消報到」就表示取消。\n'
+      + '要更正請在法會活動網頁補登（打勾或取消），不要直接改這裡。');
+  if (str名 === cfg.str練習分頁) obj分頁.setTabColor('#F2A93B');
   return obj分頁;
 }
 
@@ -444,8 +451,8 @@ function 取得報到紀錄分頁_(obj副本, bool建立) {
  * 傳回：{Object[]} [ { 欄名: 值, 時段序 } ]
  * ============================================================================
  */
-function 讀取報到紀錄_(obj副本, arr時段名) {
-  const obj分頁 = 取得報到紀錄分頁_(obj副本, false);
+function 讀取報到紀錄_(obj副本, arr時段名, str分頁名) {
+  const obj分頁 = 取得報到紀錄分頁_(obj副本, false, str分頁名);
   if (!obj分頁 || obj分頁.getLastRow() < 2) return [];
   const arr全部 = obj分頁.getRange(1, 1, obj分頁.getLastRow(), Math.max(obj分頁.getLastColumn(), 1)).getValues();
   const arr標題 = arr全部[0].map(function (s) { return String(s).trim(); });
@@ -469,11 +476,52 @@ function 讀取報到紀錄_(obj副本, arr時段名) {
  * 傳回：無
  * ============================================================================
  */
-function 附加報到紀錄_(obj副本, obj紀錄) {
-  const obj分頁 = 取得報到紀錄分頁_(obj副本, true);
+function 附加報到紀錄_(obj副本, obj紀錄, str分頁名) {
+  const obj分頁 = 取得報到紀錄分頁_(obj副本, true, str分頁名);
   const arr標題 = obj分頁.getRange(1, 1, 1, obj分頁.getLastColumn()).getValues()[0].map(function (s) { return String(s).trim(); });
   const obj = Object.assign({ '紀錄ID': 產生識別碼(), '報到時間': new Date() }, obj紀錄);
   obj分頁.appendRow(arr標題.map(function (s) { return obj[s] === undefined || obj[s] === null ? '' : obj[s]; }));
+}
+
+
+/**
+ * ============================================================================
+ * 函式名稱：讀取情境紀錄_／附加情境紀錄_（內部使用）
+ * 版本：v1.0.0（2026-11-30）
+ * ----------------------------------------------------------------------------
+ * 用途：依報到情境讀寫報到紀錄：正式寫「報到紀錄」，練習模式寫「報到紀錄_練習」（決策 BX）。
+ * 參數：obj情境 {Object}；obj紀錄 {Object}（附加時）
+ * 傳回：讀取時 {Object[]}
+ * ============================================================================
+ */
+function 讀取情境紀錄_(obj情境) {
+  return 讀取報到紀錄_(obj情境.obj副本, obj情境.arr時段名, obj情境.str紀錄分頁);
+}
+function 附加情境紀錄_(obj情境, obj紀錄) {
+  附加報到紀錄_(obj情境.obj副本, obj紀錄, obj情境.str紀錄分頁);
+}
+
+
+/**
+ * ============================================================================
+ * 函式名稱：決定預設場次_（內部使用，純邏輯）
+ * 版本：v1.0.0（2026-11-30）
+ * ----------------------------------------------------------------------------
+ * 用途：志工（與自助報到）沒有指定場次時預設哪一場（決策 BY）：
+ *   今天沒取消的場次 → 今天的場次 → （練習模式）今天之後最近的場次 → 最後一場；
+ *   正式模式今天沒有已下載的場次時傳回空字串（記在今天日期，每個人都是未報名，決策 P）。
+ * 參數：arr場次 {Object[]} [{ str場次, dat日期, bool今天, obj取消 }]（依日期排序）；bool練習 {boolean}；dat今天 {Date}
+ * 傳回：{string} 場次名稱，空字串＝今天日期的臨時場次
+ * ============================================================================
+ */
+function 決定預設場次_(arr場次, bool練習, dat今天) {
+  const arr今天 = (arr場次 || []).filter(function (o) { return o.bool今天; });
+  const obj今天 = arr今天.filter(function (o) { return !o.obj取消; })[0] || arr今天[0];
+  if (obj今天) return obj今天.str場次;
+  if (!bool練習 || !arr場次 || arr場次.length === 0) return '';
+  const int今天 = new Date(dat今天.getFullYear(), dat今天.getMonth(), dat今天.getDate()).getTime();
+  const obj之後 = arr場次.filter(function (o) { return o.dat日期 && o.dat日期.getTime() >= int今天; })[0];
+  return (obj之後 || arr場次[arr場次.length - 1]).str場次;
 }
 
 
@@ -517,8 +565,12 @@ function 取得報到情境_(obj工作階段, obj參數, str作業名稱) {
   }
 
   const arr時段 = 取得活動時段_(obj活動值);
+  // v1.5.0：志工練習模式（決策 BX）：紀錄寫練習分頁；志工可選任一已下載的場次（決策 BY）
+  const bool練習 = bool志工 && obj參數 && obj參數.bool練習 === true;
   return {
-    bool志工: bool志工, obj主控台: obj主控台, obj活動值: obj活動值,
+    bool志工: bool志工, bool練習: bool練習, bool限今天: false,
+    str紀錄分頁: bool練習 ? obj報到格式.str練習分頁 : obj報到格式.str紀錄分頁,
+    obj主控台: obj主控台, obj活動值: obj活動值,
     obj副本: 開啟活動副本_(obj活動值),
     arr時段: arr時段,
     arr時段名: arr時段.length >= 2 ? arr時段.map(function (t) { return t.str名稱; }) : [obj報到格式.str單一時段名稱],
@@ -551,7 +603,7 @@ function 列出可報到場次_(obj情境, dat今天) {
       int人數: Math.max((o.obj分頁.getLastRow() || 1) - 1, 0), obj分頁: o.obj分頁,
       bool今天: dat ? 格式化日期(dat, 'yyyy-MM-dd') === str今天 : false
     };
-  }).filter(function (o) { return !obj情境.bool志工 || o.bool今天; })
+  }).filter(function (o) { return !obj情境.bool限今天 || o.bool今天; })     // v1.5.0：只有正式自助報到限今天
     .sort(function (a, b) { return (a.dat日期 ? a.dat日期.getTime() : 0) - (b.dat日期 ? b.dat日期.getTime() : 0); });
 }
 
@@ -581,7 +633,7 @@ function 列出可報到場次_(obj情境, dat今天) {
  * ============================================================================
  */
 function 標示場次取消_(obj情境, arr場次, arr紀錄) {
-  const arr = arr紀錄 || 讀取報到紀錄_(obj情境.obj副本, obj情境.arr時段名);
+  const arr = arr紀錄 || 讀取情境紀錄_(obj情境);
   arr場次.forEach(function (o) {
     const obj取消 = 計算報到狀態_(arr, o.str場次).obj場次取消;
     o.obj取消 = obj取消 ? Object.assign({ str說明: 組合場次取消說明_(o.str場次, obj取消) }, obj取消) : null;
@@ -596,17 +648,22 @@ function 解析報到場次_(obj情境, any場次) {
   const str指定 = String(any場次 === undefined || any場次 === null ? '' : any場次).trim();
   const str今天 = 格式化日期(dat今天, 'M/d');
 
+  // v1.5.0：志工可選任一已下載的場次（決策 BY）；今天沒有已下載的場次時可用今天日期（決策 P）
+  const bool今天有名冊 = arr場次.some(function (o) { return o.bool今天; });
   let obj = null;
   if (str指定 !== '') {
     obj = arr場次.filter(function (o) { return o.str場次 === str指定; })[0] || null;
-    if (!obj && !(obj情境.bool志工 && arr場次.length === 0 && str指定 === str今天)) {
-      throw new 平台錯誤(obj錯誤代碼.參數錯誤, obj情境.bool志工
+    if (!obj && !(obj情境.bool志工 && !bool今天有名冊 && str指定 === str今天)) {
+      throw new 平台錯誤(obj錯誤代碼.參數錯誤, obj情境.bool限今天
         ? `「${str指定}」不是今天的場次，請重新整理頁面。`
-        : `場次「${str指定}」還沒有下載名冊，請先下載場次名冊。`);
+        : `場次「${str指定}」還沒有下載名冊（或名冊剛被刪除），請重新整理頁面。`);
     }
+  } else if (obj情境.bool志工) {
+    const str預設 = 決定預設場次_(標示場次取消_(obj情境, arr場次.slice()), obj情境.bool練習, dat今天);
+    obj = arr場次.filter(function (o) { return o.str場次 === str預設; })[0] || null;
   } else {
     obj = arr場次[0] || null;
-    if (!obj && !obj情境.bool志工) throw new 平台錯誤(obj錯誤代碼.參數錯誤, '還沒有下載任何場次的名冊，請先下載場次名冊。');
+    if (!obj) throw new 平台錯誤(obj錯誤代碼.參數錯誤, '還沒有下載任何場次的名冊，請先下載場次名冊。');
   }
 
   if (!obj) return { str場次: str今天, str日期: str今天, obj名冊分頁: null, arr名冊: [] };
@@ -628,7 +685,7 @@ function 解析報到場次_(obj情境, any場次) {
  * ============================================================================
  */
 function 讀取表格內容_(obj情境, obj場次, arr紀錄) {
-  const obj狀態 = 計算報到狀態_(arr紀錄 || 讀取報到紀錄_(obj情境.obj副本, obj情境.arr時段名), obj場次.str場次);
+  const obj狀態 = 計算報到狀態_(arr紀錄 || 讀取情境紀錄_(obj情境), obj場次.str場次);
   // v1.3.0：報到表範本（與紙本同一個範本，決策 BL）
   const obj範本 = 取得活動報到表範本_(obj情境.obj主控台, obj情境.obj活動值);
   const obj表格 = 組合報到表格資料_(obj場次.arr名冊, obj情境.arr時段, obj狀態, obj範本.obj範本.arr欄位);
@@ -671,7 +728,7 @@ function 讀取表格內容_(obj情境, obj場次, arr紀錄) {
  * ============================================================================
  */
 function 寫入報到_(obj情境, obj場次, obj人, int時段, bool取消, str方式, str裝置, arr紀錄) {
-  const obj狀態 = 計算報到狀態_(arr紀錄 || 讀取報到紀錄_(obj情境.obj副本, obj情境.arr時段名), obj場次.str場次);
+  const obj狀態 = 計算報到狀態_(arr紀錄 || 讀取情境紀錄_(obj情境), obj場次.str場次);
   const obj目前 = (obj狀態.obj格[obj人.str鍵] || {})[int時段] || null;
   const str報名狀態 = 判斷報名狀態_(obj人.obj名冊人員, int時段);
 
@@ -686,7 +743,7 @@ function 寫入報到_(obj情境, obj場次, obj人, int時段, bool取消, str�
   if (bool恢復參加) 附加取消參加紀錄_(obj情境, obj場次, obj人, false, '來報到，自動恢復', str裝置);
 
   const dat現在 = new Date();
-  附加報到紀錄_(obj情境.obj副本, {
+  附加情境紀錄_(obj情境, {
     '場次': obj場次.str場次, '場次日期': obj場次.str日期, '時段': obj情境.arr時段名[int時段],
     '人員鍵': obj人.str鍵, '學員編號': obj人.str學員編號 || '', '姓名': obj人.str姓名 || '', '法名': obj人.str法名 || '',
     '報名狀態': str報名狀態, '報到方式': str方式, '動作': bool取消 ? obj報到格式.obj動作.取消 : obj報到格式.obj動作.報到,
@@ -712,7 +769,7 @@ function 寫入報到_(obj情境, obj場次, obj人, int時段, bool取消, str�
  * ============================================================================
  */
 function 附加取消參加紀錄_(obj情境, obj場次, obj人, bool取消參加, str原因, str裝置) {
-  附加報到紀錄_(obj情境.obj副本, {
+  附加情境紀錄_(obj情境, {
     '場次': obj場次.str場次, '場次日期': obj場次.str日期, '時段': '',
     '人員鍵': obj人.str鍵, '學員編號': obj人.str學員編號 || '', '姓名': obj人.str姓名 || '', '法名': obj人.str法名 || '',
     '報名狀態': obj人.obj名冊人員 ? obj報到格式.obj報名狀態.已報名 : obj報到格式.obj報名狀態.未報名, '報到方式': '',
@@ -935,16 +992,22 @@ function 讀取報到資訊(obj工作階段, obj參數) {
   const obj情境 = 取得報到情境_(obj工作階段, obj參數, '報到');
   const dat現在 = new Date();
   const arr場次 = 標示場次取消_(obj情境, 列出可報到場次_(obj情境, dat現在).map(function (o) {
-    return { str場次: o.str場次, str日期: o.str日期, int人數: o.int人數, bool今天: o.bool今天 };
+    return { str場次: o.str場次, str日期: o.str日期, int人數: o.int人數, bool今天: o.bool今天, dat日期: o.dat日期 };
   }));
   const arr時分 = 格式化日期(dat現在, 'HH:mm').split(':');   // 台灣時間
   const int分鐘 = Number(arr時分[0]) * 60 + Number(arr時分[1]);
+  // v1.5.0：場次清單含所有已下載的場次（決策 BY）；提醒只看今天的場次
+  const arr今天 = arr場次.filter(function (o) { return o.bool今天; });
   let str提醒 = '';
-  if (obj情境.bool志工 && arr場次.length > 0 && arr場次.every(function (o) { return o.obj取消; })) {
-    str提醒 = `今天的場次已取消：${arr場次.map(function (o) { return o.obj取消.str說明; }).join('；')}。不能報到；可以查看表格。`;
-  } else if (obj情境.bool志工 && arr場次.length === 0) {
-    str提醒 = `今天（${格式化日期(dat現在, 'M/d')}）的場次尚未下載名冊：仍可報到，但每個人都會記為「未報名」。請通知承辦人下載今天的場次名冊。`;
+  if (obj情境.bool志工 && !obj情境.bool練習 && arr今天.length > 0 && arr今天.every(function (o) { return o.obj取消; })) {
+    str提醒 = `今天的場次已取消：${arr今天.map(function (o) { return o.obj取消.str說明; }).join('；')}。不能報到；可以查看表格。`;
+  } else if (obj情境.bool志工 && !obj情境.bool練習 && arr今天.length === 0) {
+    str提醒 = `今天（${格式化日期(dat現在, 'M/d')}）沒有已下載名冊的場次：預設記在今天日期，每個人都會記為「未報名」。`
+      + (arr場次.length > 0 ? '要報其他天的場次，請在上方選擇；' : '') + '請通知承辦人下載今天的場次名冊。';
   }
+  const str預設場次 = obj情境.bool志工 ? 決定預設場次_(arr場次.map(function (o) {
+    return { str場次: o.str場次, dat日期: o.dat日期 || null, bool今天: o.bool今天, obj取消: o.obj取消 };
+  }), obj情境.bool練習, dat現在) : '';
   return {
     str活動名稱: String(obj情境.obj活動值['活動名稱']).trim(),
     str精舍名稱: String(obj工作階段.str精舍名稱 || ''),
@@ -953,8 +1016,36 @@ function 讀取報到資訊(obj工作階段, obj參數) {
     str今天: 格式化日期(dat現在, 'M/d'),
     arr時段: obj情境.arr時段名.map(function (s, i) { return { str名稱: s, str起迄: obj情境.arr時段[i] ? obj情境.arr時段[i].str起迄 : '' }; }),
     int目前時段: 判斷目前時段_(obj情境.arr時段, int分鐘),
-    str提醒: str提醒, str預設方式: obj情境.str預設方式
+    str提醒: str提醒, str預設方式: obj情境.str預設方式,
+    bool練習: !!obj情境.bool練習, str預設場次: str預設場次     // v1.5.0
   };
+}
+
+
+/**
+ * ============================================================================
+ * 函式名稱：清除練習報到
+ * 版本：v1.0.0（2026-11-30）
+ * ----------------------------------------------------------------------------
+ * 用途：action「event.清除練習報到」（決策 BX）：刪除整理副本的「報到紀錄_練習」分頁
+ *       （志工練習模式與自助報到練習連結的紀錄）。正式的「報到紀錄」不受影響。權限 event.開放報到。
+ * 參數：obj工作階段 {Object}；obj參數 {Object} { str活動ID }
+ * 傳回：{Object} { str訊息, int筆數 }
+ * ============================================================================
+ */
+function 清除練習報到(obj工作階段, obj參數) {
+  檢查必要參數(obj參數, ['str活動ID'], '清除練習紀錄');
+  const obj主控台 = 開啟法會主控台_(obj工作階段.str精舍代號);
+  const obj值 = 取得法會活動_(obj主控台, obj參數.str活動ID).obj值;
+  檢查活動權限_(obj工作階段, obj值, obj法會權限.開放報到, '清除練習紀錄');
+  檢查是對內活動_(obj值);
+  const obj副本 = 開啟活動副本_(obj值);
+  const obj分頁 = 取得報到紀錄分頁_(obj副本, false, obj報到格式.str練習分頁);
+  if (!obj分頁) return { str訊息: '沒有練習紀錄需要清除。', int筆數: 0 };
+  const int筆數 = Math.max(obj分頁.getLastRow() - 1, 0);
+  obj副本.deleteSheet(obj分頁);
+  寫入操作日誌(obj工作階段, '清除練習報到', `${obj值['活動ID']}：${int筆數} 筆`);
+  return { str訊息: `已清除「${String(obj值['活動名稱']).trim()}」的練習紀錄 ${int筆數} 筆，正式報到紀錄不受影響。`, int筆數: int筆數 };
 }
 
 
@@ -987,7 +1078,7 @@ function 讀取報到表格(obj工作階段, obj參數) {
  */
 function 讀取報到異動(obj工作階段, obj參數) {
   const obj情境 = 取得報到情境_(obj工作階段, obj參數, '讀取報到異動');
-  const arr紀錄 = 讀取報到紀錄_(obj情境.obj副本, obj情境.arr時段名);
+  const arr紀錄 = 讀取情境紀錄_(obj情境);
   const str場次 = String(obj參數.str場次 || '').trim();
   const int數 = arr紀錄.filter(function (o) { return String(o['場次']).trim() === str場次; }).length;
   if (int數 === Number(obj參數.int紀錄數)) return { bool有異動: false, int紀錄數: int數 };
@@ -1010,7 +1101,7 @@ function 表格報到(obj工作階段, obj參數) {
   const obj情境 = 取得報到情境_(obj工作階段, obj參數, '報到');
   const obj場次 = 解析報到場次_(obj情境, obj參數.str場次);
   const int時段 = 檢查報到時段序_(obj參數.int時段, obj情境.arr時段);
-  const arr紀錄 = 讀取報到紀錄_(obj情境.obj副本, obj情境.arr時段名);
+  const arr紀錄 = 讀取情境紀錄_(obj情境);
   const obj人 = 找出表格人員_(obj場次, arr紀錄, obj參數.str人員鍵);
   const bool取消 = obj參數.bool取消 === true;
   const obj結果 = 寫入報到_(obj情境, obj場次, obj人, int時段, bool取消, 決定報到方式_(obj情境, obj參數.str方式), obj參數.str裝置, arr紀錄);
@@ -1143,7 +1234,7 @@ function 新增現場報到(obj工作階段, obj參數) {
   const arr時段序 = (Array.isArray(obj參數.arr時段) ? obj參數.arr時段 : []).map(function (x) { return 檢查報到時段序_(x, obj情境.arr時段); })
     .filter(function (x, i, a) { return a.indexOf(x) === i; });
   if (arr時段序.length === 0) throw new 平台錯誤(obj錯誤代碼.參數錯誤, '請勾選要報到的時段。');
-  const arr紀錄 = 讀取報到紀錄_(obj情境.obj副本, obj情境.arr時段名);
+  const arr紀錄 = 讀取情境紀錄_(obj情境);
 
   // ① 決定學員編號
   let str編號 = 正規化學員編號(obj參數.str學員編號);
@@ -1223,7 +1314,7 @@ function 設定取消參加(obj工作階段, obj參數) {
   if (arr鍵.length === 0) throw new 平台錯誤(obj錯誤代碼.參數錯誤, '請先勾選要' + (bool恢復 ? '恢復參加' : '取消參加') + '的人。');
   if (arr鍵.length > 200) throw new 平台錯誤(obj錯誤代碼.參數錯誤, '一次最多處理 200 人，請分批。');
 
-  const arr紀錄 = 讀取報到紀錄_(obj情境.obj副本, obj情境.arr時段名);
+  const arr紀錄 = 讀取情境紀錄_(obj情境);
   const obj狀態 = 計算報到狀態_(arr紀錄, obj場次.str場次);
   let int完成 = 0;
   const arr略過 = [];
@@ -1274,12 +1365,12 @@ function 設定場次取消(obj工作階段, obj參數) {
   const obj場次 = 解析報到場次_(obj情境, obj參數.str場次);
   const bool恢復 = obj參數.bool恢復 === true;
   const str原因 = 整理取消原因_(obj參數.str原因);
-  const obj目前 = 計算報到狀態_(讀取報到紀錄_(obj情境.obj副本, obj情境.arr時段名), obj場次.str場次).obj場次取消;
+  const obj目前 = 計算報到狀態_(讀取情境紀錄_(obj情境), obj場次.str場次).obj場次取消;
 
   if (bool恢復 && !obj目前) return { bool取消: false, str訊息: `場次「${obj場次.str場次}」本來就沒有取消。` };
   if (!bool恢復 && obj目前) return { bool取消: true, str訊息: `${組合場次取消說明_(obj場次.str場次, obj目前)}。` };
 
-  附加報到紀錄_(obj情境.obj副本, {
+  附加情境紀錄_(obj情境, {
     '場次': obj場次.str場次, '場次日期': obj場次.str日期, '時段': '', '人員鍵': obj報到格式.str場次鍵,
     '動作': bool恢復 ? obj報到格式.obj動作.場次恢復 : obj報到格式.obj動作.場次取消,
     '報到時間': new Date(), '報到人員': obj情境.str報到人員, '備註': str原因

@@ -2,7 +2,9 @@
 // 檔案名稱：法會_自助報到.gs
 // 所屬模組：法會活動（event）
 // 所屬層級：商業邏輯
-// 檔案版本：v1.0.0（2026-11-30）
+// 檔案版本：v1.1.0（2026-11-30）
+//   v1.1.0：練習連結（決策 BZ）：網址加 &p=1，承辦人試掃用——不限時間、可選任一已下載的場次、收件中也可用，
+//           紀錄寫「報到紀錄_練習」（不算數，可清除）
 // 用途說明：
 //   學員自助報到（決策 BS～BW）。現場張貼這場活動的「自助報到 QR Code」，學員用自己的手機掃描，
 //   輸入姓名（同名時選法名）就能報到，不用經過報到志工。
@@ -154,6 +156,26 @@ function 計算自助可報時段_(arr時段, int分鐘, str方式, int提前) {
 
 /**
  * ============================================================================
+ * 函式名稱：計算自助練習時段_（內部使用，純邏輯）
+ * 版本：v1.0.0（2026-11-30）
+ * ----------------------------------------------------------------------------
+ * 用途：練習連結不限時間（決策 BZ）：「時段」方式用最接近現在的時段（判斷目前時段_），「勾選」方式全部時段都可勾。
+ * 參數：arr時段 {Object[]}；int分鐘 {number}；str方式 {string}
+ * 傳回：{Object} { arr可報, int目前, str說明: '' }
+ * ============================================================================
+ */
+function 計算自助練習時段_(arr時段, int分鐘, str方式) {
+  if (!arr時段 || arr時段.length < 2) return { arr可報: [0], int目前: 0, str說明: '' };
+  if (str方式 === obj自助報到格式.obj方式.勾選) {
+    return { arr可報: arr時段.map(function (t, i) { return i; }), int目前: 判斷目前時段_(arr時段, int分鐘), str說明: '' };
+  }
+  const j = 判斷目前時段_(arr時段, int分鐘);
+  return { arr可報: [j], int目前: j, str說明: '' };
+}
+
+
+/**
+ * ============================================================================
  * 函式名稱：找出自助候選_（內部使用，純邏輯）
  * 版本：v1.0.0（2026-11-30）
  * ----------------------------------------------------------------------------
@@ -202,8 +224,8 @@ function 找出自助候選_(str姓名, arr名冊, obj狀態, arr時段名) {
  * 傳回：{string} 例如「event/self.html?site=PUCHUAN&c=AB3CD4EF」
  * ============================================================================
  */
-function 組合自助報到網址_(str精舍代號, str自助碼) {
-  return `event/self.html?site=${encodeURIComponent(str精舍代號)}&${obj自助報到格式.str網址參數}=${encodeURIComponent(str自助碼)}`;
+function 組合自助報到網址_(str精舍代號, str自助碼, bool練習) {
+  return `event/self.html?site=${encodeURIComponent(str精舍代號)}&${obj自助報到格式.str網址參數}=${encodeURIComponent(str自助碼)}${bool練習 ? '&p=1' : ''}`;
 }
 
 
@@ -252,14 +274,20 @@ function 取得自助報到情境_(obj參數) {
     throw new 平台錯誤(obj錯誤代碼.登入失敗, '這個自助報到 QR Code 已經失效（可能已更換或關閉）。請掃描現場最新的 QR Code，或到報到台請志工協助。');
   }
   const obj活動值 = arr同碼[0].obj值;
-  if (String(obj活動值['活動狀態']).trim() !== obj法會活動狀態.報到中) {
+  const bool練習 = obj參數 && obj參數.bool練習 === true;     // v1.1.0：練習連結（決策 BZ）
+  const str狀態 = String(obj活動值['活動狀態']).trim();
+  if (bool練習 && (str狀態 === obj法會活動狀態.收件中 || str狀態 === obj法會活動狀態.報到中)) {
+    // 練習：收件中也可以（開放報到前先試掃）
+  } else if (str狀態 !== obj法會活動狀態.報到中) {
     throw new 平台錯誤(obj錯誤代碼.參數錯誤, `「${String(obj活動值['活動名稱']).trim()}」目前沒有開放報到，請到報到台請志工協助。`);
   }
 
   // ④ 報到情境（與 取得報到情境_ 相同結構；bool志工＝true 代表只能用今天的場次）
   const arr時段 = 取得活動時段_(obj活動值);
   return {
-    bool志工: true, bool自助: true, obj主控台: obj主控台, obj活動值: obj活動值,
+    bool志工: true, bool自助: true, bool練習: bool練習, bool限今天: !bool練習,
+    str紀錄分頁: bool練習 ? obj報到格式.str練習分頁 : obj報到格式.str紀錄分頁,
+    obj主控台: obj主控台, obj活動值: obj活動值,
     obj副本: 開啟活動副本_(obj活動值),
     arr時段: arr時段,
     arr時段名: arr時段.length >= 2 ? arr時段.map(function (t) { return t.str名稱; }) : [obj報到格式.str單一時段名稱],
@@ -280,6 +308,23 @@ function 取得自助報到情境_(obj參數) {
  * 傳回：{number}
  * ============================================================================
  */
+/**
+ * ============================================================================
+ * 函式名稱：情境可報時段_（內部使用）
+ * 版本：v1.0.0（2026-11-30）
+ * ----------------------------------------------------------------------------
+ * 用途：依情境算可以報到的時段：正式用 計算自助可報時段_（有時間限制），練習連結用 計算自助練習時段_（不限時間）。
+ * 參數：obj情境 {Object}
+ * 傳回：{Object} { arr可報, int目前, str說明 }
+ * ============================================================================
+ */
+function 情境可報時段_(obj情境) {
+  return obj情境.bool練習
+    ? 計算自助練習時段_(obj情境.arr時段, 現在分鐘_(), obj情境.str方式)
+    : 計算自助可報時段_(obj情境.arr時段, 現在分鐘_(), obj情境.str方式);
+}
+
+
 function 現在分鐘_() {
   const arr = 格式化日期(new Date(), 'HH:mm').split(':');
   return Number(arr[0]) * 60 + Number(arr[1]);
@@ -300,8 +345,8 @@ function 現在分鐘_() {
  */
 function 解析自助場次_(obj情境, any場次, arr紀錄) {
   const str指定 = String(any場次 === undefined || any場次 === null ? '' : any場次).trim();
-  const arr今天 = 列出可報到場次_(obj情境, new Date());
-  if (str指定 === '' && arr今天.length > 1) {
+  const arr今天 = 列出可報到場次_(obj情境, new Date()).filter(function (o) { return o.bool今天; });
+  if (str指定 === '' && arr今天.length > 1 && !obj情境.bool練習) {
     throw new 平台錯誤(obj錯誤代碼.參數錯誤, '今天有兩個以上的場次，請先選擇您參加的場次。');
   }
   const obj場次 = 解析報到場次_(obj情境, str指定);
@@ -368,7 +413,8 @@ function 設定自助報到(obj工作階段, obj參數) {
   else if (str舊碼 !== '') str訊息 = `已更新「${str名稱}」的自助報到方式：${str方式說明}。已張貼的 QR Code 不用重印。`;
   else str訊息 = `已開放「${str名稱}」自助報到（${str方式說明}）。請列印 QR Code 張貼在報到處。`;
   if (!bool報到中) str訊息 += '\n目前還沒開放報到，按「開放報到」後 QR Code 才有效。';
-  return { str訊息: str訊息, str自助碼: str碼, str方式: str方式, str網址: 組合自助報到網址_(obj工作階段.str精舍代號, str碼) };
+  return { str訊息: str訊息, str自助碼: str碼, str方式: str方式, str網址: 組合自助報到網址_(obj工作階段.str精舍代號, str碼),
+    str練習網址: 組合自助報到網址_(obj工作階段.str精舍代號, str碼, true) };
 }
 
 
@@ -390,11 +436,13 @@ function 設定自助報到(obj工作階段, obj參數) {
  */
 function 自助報到資訊(obj工作階段, obj參數) {
   const obj情境 = 取得自助報到情境_(obj參數);
-  const arr紀錄 = 讀取報到紀錄_(obj情境.obj副本, obj情境.arr時段名);
-  const arr場次 = 標示場次取消_(obj情境, 列出可報到場次_(obj情境, new Date()), arr紀錄).map(function (o) {
-    return { str場次: o.str場次, str日期: o.str日期, str取消: o.obj取消 ? o.obj取消.str說明 : '' };
+  const arr紀錄 = 讀取情境紀錄_(obj情境);
+  const arr場次原始 = 標示場次取消_(obj情境, 列出可報到場次_(obj情境, new Date()), arr紀錄);
+  const arr場次 = arr場次原始.map(function (o) {
+    return { str場次: o.str場次, str日期: o.str日期, str取消: o.obj取消 ? o.obj取消.str說明 : '', bool今天: o.bool今天 };
   });
-  const obj可報 = 計算自助可報時段_(obj情境.arr時段, 現在分鐘_(), obj情境.str方式);
+  const str預設場次 = 決定預設場次_(arr場次原始, obj情境.bool練習, new Date());
+  const obj可報 = 情境可報時段_(obj情境);
   let str說明 = obj可報.str說明;
   if (arr場次.length > 0 && arr場次.every(function (o) { return o.str取消; })) str說明 = `${arr場次.map(function (o) { return o.str取消; }).join('；')}，今天不能報到。`;
   return {
@@ -402,7 +450,8 @@ function 自助報到資訊(obj工作階段, obj參數) {
     str今天: 格式化日期(new Date(), 'M/d'), arr場次: arr場次,
     str方式: obj情境.str方式, bool分時段: obj情境.arr時段.length >= 2,
     arr時段: obj情境.arr時段名.map(function (s, i) { return { str名稱: s, str起迄: obj情境.arr時段[i] ? obj情境.arr時段[i].str起迄 : '' }; }),
-    arr可報: obj可報.arr可報, int目前: obj可報.int目前, str說明: str說明
+    arr可報: obj可報.arr可報, int目前: obj可報.int目前, str說明: str說明,
+    bool練習: !!obj情境.bool練習, str預設場次: str預設場次     // v1.1.0
   };
 }
 
@@ -423,7 +472,7 @@ function 自助報到資訊(obj工作階段, obj參數) {
 function 自助查詢(obj工作階段, obj參數) {
   const str姓名 = 檢查報到姓名_(obj參數 && obj參數.str姓名, '姓名');
   const obj情境 = 取得自助報到情境_(obj參數);
-  const arr紀錄 = 讀取報到紀錄_(obj情境.obj副本, obj情境.arr時段名);
+  const arr紀錄 = 讀取情境紀錄_(obj情境);
   const obj場次 = 解析自助場次_(obj情境, obj參數.str場次, arr紀錄);
   const obj狀態 = 計算報到狀態_(arr紀錄, obj場次.str場次);
   const arr候選 = 找出自助候選_(str姓名, obj場次.arr名冊, obj狀態, obj情境.arr時段名);
@@ -440,7 +489,7 @@ function 自助查詢(obj工作階段, obj參數) {
       console.warn('自助查詢：學員名冊讀取失敗：' + (err && err.message ? err.message : err));
     }
   }
-  const obj可報 = 計算自助可報時段_(obj情境.arr時段, 現在分鐘_(), obj情境.str方式);
+  const obj可報 = 情境可報時段_(obj情境);
   return {
     str場次: obj場次.str場次, str姓名: str姓名, arr候選: arr候選, arr學員: arr學員,
     bool新人: arr候選.length === 0 && arr學員.length === 0,
@@ -466,11 +515,11 @@ function 自助查詢(obj工作階段, obj參數) {
  */
 function 自助報到(obj工作階段, obj參數) {
   const obj情境 = 取得自助報到情境_(obj參數);
-  const arr紀錄 = 讀取報到紀錄_(obj情境.obj副本, obj情境.arr時段名);
+  const arr紀錄 = 讀取情境紀錄_(obj情境);
   const obj場次 = 解析自助場次_(obj情境, obj參數.str場次, arr紀錄);
 
   // ① 時段
-  const obj可報 = 計算自助可報時段_(obj情境.arr時段, 現在分鐘_(), obj情境.str方式);
+  const obj可報 = 情境可報時段_(obj情境);
   if (obj可報.arr可報.length === 0) throw new 平台錯誤(obj錯誤代碼.參數錯誤, obj可報.str說明 || '現在不在報到時間。');
   let arr時段序;
   if (obj情境.str方式 === obj自助報到格式.obj方式.勾選 && obj情境.arr時段.length >= 2) {
@@ -541,6 +590,7 @@ function 自助報到(obj工作階段, obj參數) {
   if (arr舊.length > 0) str訊息 += `${arr新.length > 0 ? '' : ' '}${bool分時段 ? arr舊.map(function (r) { return `${r.str時段}已在 ${r.str時間} 報到`; }).join('、') : `已在 ${arr舊[0].str時間} 報到過`}。`;
   if (bool恢復) str訊息 += '（原本登記請假，已自動恢復參加）';
   if (!obj人.obj名冊人員) str訊息 += '\n您沒有在這個場次的報名名單上，已記為「未報名」，承辦人會再確認。';
+  if (obj情境.bool練習) str訊息 = `【練習】${str訊息}\n（練習紀錄不算數）`;
   return {
     bool完成: true, str姓名: obj人.str姓名, str法名: obj人.str法名 || '', arr結果: arr結果,
     bool名冊: !!obj人.obj名冊人員, str訊息: str訊息

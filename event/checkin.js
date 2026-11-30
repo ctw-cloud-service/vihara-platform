@@ -2,7 +2,9 @@
 // 檔案名稱：event/checkin.js
 // 所屬模組：法會活動（event）
 // 所屬層級：前端／報到頁
-// 檔案版本：v1.3.0（2026-11-07）
+// 檔案版本：v1.4.0（2026-11-30）
+//   v1.4.0：練習模式（決策 BX）：頁首「練習模式」切換，練習時可選任一已下載的場次、紀錄寫練習分頁（不算數）；
+//           正式模式也可選非今天的場次（決策 BY），預設今天，選到別天黃字提醒
 //   v1.3.0：報到連結帶報到碼（?site=…&code=…）：登入依連結的報到碼分開保存，同一天多場活動時
 //           開哪個連結就進哪一場（同一台裝置可開多個分頁各報各的）；有記住姓名時自動登入；
 //           「結束報到」改為「結束／換活動」
@@ -119,8 +121,24 @@ const obj報到頁 = {
   arr最近: [],
   int時段計時: null,
   obj鏡頭: null,            // { obj串流, obj偵測, bool執行 }
-  str裝置: (navigator.userAgent || '').replace(/\s+/g, ' ').slice(0, 60)
+  str裝置: (navigator.userAgent || '').replace(/\s+/g, ' ').slice(0, 60),
+  bool練習: false            // v1.4.0：練習模式（紀錄寫練習分頁，不算數）
 };
+
+
+/**
+ * ============================================================================
+ * 函式名稱：報到呼叫_
+ * 版本：v1.0.0（2026-11-30）
+ * ----------------------------------------------------------------------------
+ * 用途：報到頁的後端呼叫都經過這裡；練習模式時自動加上 bool練習（決策 BX）。
+ * 參數：str動作 {string}；obj參數 {Object=}
+ * 傳回：{Promise<Object>}
+ * ============================================================================
+ */
+function 報到呼叫_(str動作, obj參數) {
+  return 呼叫平台(str動作, Object.assign({}, obj參數 || {}, obj報到頁.bool練習 ? { bool練習: true } : {}));
+}
 
 
 // ============================================================================
@@ -240,7 +258,7 @@ async function 結束報到() {
  * ============================================================================
  */
 async function 進入報到() {
-  const obj = await 呼叫平台('event.報到資訊');
+  const obj = await 報到呼叫_('event.報到資訊');
   obj報到頁.obj資訊 = obj;
   document.title = `法會報到｜${obj.str活動名稱}`;
   取得元素('活動標題').textContent = `${obj.str精舍名稱 ? obj.str精舍名稱.replace(/精舍$/, '') : ''} ${obj.str活動名稱}`;
@@ -249,17 +267,26 @@ async function 進入報到() {
   el提醒.textContent = obj.str提醒 || '';
   el提醒.hidden = !obj.str提醒;
 
-  // 場次
-  const arr場次 = obj.arr場次 || [];
-  // 預設選第一個沒有取消的場次（都取消時選第一個，表格會顯示取消說明）（v1.2.0）
-  const obj預設 = arr場次.filter(function (o) { return !o.obj取消; })[0] || arr場次[0];
-  obj報到頁.str場次 = obj預設 ? obj預設.str場次 : obj.str今天;
+  // 練習模式（v1.4.0，決策 BX）
+  取得元素('練習橫幅').hidden = !obj報到頁.bool練習;
+  取得元素('練習按鈕').textContent = obj報到頁.bool練習 ? '回到正式報到' : '練習模式';
+
+  // 場次（v1.4.0：所有已下載的場次都可選，決策 BY；預設由後端決定：今天 → 練習時之後最近的一場）
+  const arr場次 = (obj.arr場次 || []).slice();
+  const bool今天有名冊 = arr場次.some(function (o) { return o.bool今天; });
+  if (!obj報到頁.bool練習 && !bool今天有名冊) {
+    // 正式模式今天沒有已下載的場次：多一個「今天日期」選項（每個人都記未報名，決策 P）
+    arr場次.unshift({ str場次: obj.str今天, str日期: obj.str今天, int人數: 0, bool今天: true, bool臨時: true });
+  }
+  obj報到頁.arr場次 = arr場次;
+  obj報到頁.str場次 = obj.str預設場次 || (arr場次[0] ? arr場次[0].str場次 : obj.str今天);
   取得元素('場次選擇區').hidden = arr場次.length < 2;
   取得元素('選擇場次').innerHTML = arr場次.map(function (o) {
-    return `<option value="${跳脫HTML(o.str場次)}" ${o.str場次 === obj報到頁.str場次 ? 'selected' : ''}>${跳脫HTML(o.str日期)}　${跳脫HTML(o.str場次)}（${Number(o.int人數)} 人）${o.obj取消 ? '（已取消）' : ''}</option>`;
+    const str名 = o.bool臨時 ? `今天 ${o.str日期}（尚未下載名冊，都記未報名）`
+      : `${o.str日期}${o.bool今天 ? '（今天）' : ''}　${o.str場次}（${Number(o.int人數)} 人）${o.obj取消 ? '（已取消）' : ''}`;
+    return `<option value="${跳脫HTML(o.str場次)}" ${o.str場次 === obj報到頁.str場次 ? 'selected' : ''}>${跳脫HTML(str名)}</option>`;
   }).join('');
-  取得元素('場次文字').textContent = arr場次.length === 1 ? `今天場次：${arr場次[0].str日期}　${arr場次[0].str場次}（名冊 ${arr場次[0].int人數} 人）${arr場次[0].obj取消 ? '（已取消）' : ''}`
-    : (arr場次.length === 0 ? `今天（${obj.str今天}）尚未下載名冊` : '');
+  更新場次提示_();
 
   // 時段
   const bool分時段 = (obj.arr時段 || []).length >= 2;
@@ -276,6 +303,62 @@ async function 進入報到() {
   顯示訊息('');
   切換模式(obj報到頁.str模式, true);
 }
+
+/**
+ * ============================================================================
+ * 函式名稱：更新場次提示_
+ * 版本：v1.0.0（2026-11-30）
+ * ----------------------------------------------------------------------------
+ * 用途：場次旁的說明：只有一個場次時寫出場次；正式模式選到不是今天的場次時黃字提醒（決策 BY）。
+ * ============================================================================
+ */
+function 更新場次提示_() {
+  const el = 取得元素('場次文字');
+  const arr = obj報到頁.arr場次 || [];
+  const o = arr.filter(function (x) { return x.str場次 === obj報到頁.str場次; })[0];
+  let str = '';
+  let bool警示 = false;
+  if (arr.length === 1 && o) {
+    str = o.bool臨時 ? `今天（${o.str日期}）尚未下載名冊，每個人都會記為未報名`
+      : `場次：${o.str日期}${o.bool今天 ? '（今天）' : ''}　${o.str場次}（名冊 ${o.int人數} 人）${o.obj取消 ? '（已取消）' : ''}`;
+  }
+  if (o && !o.bool今天 && !obj報到頁.bool練習) {
+    str = `⚠ 這不是今天的場次：報到會正式記在 ${o.str日期} 那一場。只是要練習請按「練習模式」。`;
+    bool警示 = true;
+  }
+  el.textContent = str;
+  el.style.color = bool警示 ? 'var(--色-警示)' : '';
+  el.style.fontWeight = bool警示 ? '700' : '';
+}
+
+
+/**
+ * ============================================================================
+ * 函式名稱：切換練習模式
+ * 版本：v1.0.0（2026-11-30）
+ * ----------------------------------------------------------------------------
+ * 用途：頁首「練習模式／回到正式報到」：切換後重新讀取報到資訊（場次預設、表格都重來）（決策 BX）。
+ * 傳回：{Promise<void>}
+ * ============================================================================
+ */
+async function 切換練習模式() {
+  const el按鈕 = 取得元素('練習按鈕');
+  obj報到頁.bool練習 = !obj報到頁.bool練習;
+  if (obj報到頁.obj表格) { obj報到頁.obj表格.停止(); obj報到頁.obj表格 = null; }
+  obj報到頁.arr最近 = [];
+  取得元素('最近清單').innerHTML = '';
+  el按鈕.disabled = true;
+  try {
+    await 進入報到();
+    顯示訊息(obj報到頁.bool練習 ? '已切換到練習模式：可以選任何場次練習，紀錄不算數。' : '已回到正式報到。', true);
+  } catch (err) {
+    obj報到頁.bool練習 = !obj報到頁.bool練習;
+    顯示訊息(取得錯誤訊息(err));
+  } finally {
+    el按鈕.disabled = false;
+  }
+}
+
 
 /**
  * 設定目前的時段（刷碼、新增未報名者都用這個）
@@ -332,7 +415,7 @@ function 切換模式(str模式, bool重新建立) {
     if (obj報到頁.obj表格) obj報到頁.obj表格.停止();
     obj報到頁.obj表格 = 建立報到表格({
       el容器: 取得元素('表格區'),
-      fn呼叫: function (str動作, obj參數) { return 呼叫平台(str動作, obj參數); },
+      fn呼叫: function (str動作, obj參數) { return 報到呼叫_(str動作, obj參數); },     // v1.4.0：練習模式自動帶 bool練習
       str場次: obj報到頁.str場次,
       int目前時段: obj報到頁.int時段,
       str篩選: obj篩選[str模式],
@@ -374,7 +457,7 @@ async function 刷碼(str編號) {
   const el結果 = 取得元素('刷碼結果');
   el結果.innerHTML = `<div class="結果卡"><div class="狀態">${跳脫HTML(str碼)}　報到中…</div></div>`;
   try {
-    const o = await 呼叫平台('event.刷碼報到', { str場次: obj報到頁.str場次, str學員編號: str碼, int時段: obj報到頁.int時段, str裝置: obj報到頁.str裝置 });
+    const o = await 報到呼叫_('event.刷碼報到', { str場次: obj報到頁.str場次, str學員編號: str碼, int時段: obj報到頁.int時段, str裝置: obj報到頁.str裝置 });
     const str類 = o.bool重複 ? '注意' : (o.str報名狀態 === '已報名' ? '成功' : '注意');
     el結果.innerHTML = `<div class="結果卡 ${str類}" role="status">
       <div class="大字">${跳脫HTML(o.str姓名 || '（待補姓名）')} <span style="font-size:1.125rem;font-weight:500">${跳脫HTML(o.str法名 || '')}</span></div>
@@ -487,7 +570,7 @@ async function 搜尋報到人員(el按鈕) {
   el按鈕.disabled = true;
   el結果.innerHTML = '<p class="載入中">搜尋中…</p>';
   try {
-    const o = await 呼叫平台('event.查詢報到人員', { str場次: obj報到頁.str場次, str關鍵字: str關鍵 });
+    const o = await 報到呼叫_('event.查詢報到人員', { str場次: obj報到頁.str場次, str關鍵字: str關鍵 });
     let str = '';
     if (o.arr表格.length > 0) {
       str += '<ul class="候選清單">' + o.arr表格.map(function (r) {
@@ -520,7 +603,7 @@ async function 搜尋區報到(el按鈕) {
   try {
     let str訊息;
     if (el按鈕.dataset.搜尋 === '報到') {
-      const o = await 呼叫平台('event.表格報到', { str場次: obj報到頁.str場次, str人員鍵: el按鈕.dataset.鍵, int時段: obj報到頁.int時段,
+      const o = await 報到呼叫_('event.表格報到', { str場次: obj報到頁.str場次, str人員鍵: el按鈕.dataset.鍵, int時段: obj報到頁.int時段,
         str方式: '搜尋姓名', str裝置: obj報到頁.str裝置 });
       str訊息 = o.str訊息;
     } else {
@@ -528,7 +611,7 @@ async function 搜尋區報到(el按鈕) {
       const str姓名 = bool選擇 ? el按鈕.dataset.姓名 : el區.querySelector('[name=臨時姓名]').value.trim();
       const str法名 = bool選擇 ? el按鈕.dataset.法名 : el區.querySelector('[name=臨時法名]').value.trim();
       if (str姓名 === '') { el訊息.innerHTML = '<p class="訊息" role="alert">請填姓名。</p>'; return; }
-      const o = await 呼叫平台('event.新增現場報到', { str場次: obj報到頁.str場次, str姓名: str姓名, str法名: str法名,
+      const o = await 報到呼叫_('event.新增現場報到', { str場次: obj報到頁.str場次, str姓名: str姓名, str法名: str法名,
         str學員編號: bool選擇 ? el按鈕.dataset.編號 : '', arr時段: [obj報到頁.int時段], str裝置: obj報到頁.str裝置 });
       if (!o.bool完成) {
         if (o.bool已在表格) {
@@ -572,8 +655,10 @@ function 綁定報到事件() {
     刷碼(str);
   });
   取得元素('選擇時段').addEventListener('change', function (e) { 設定時段(e.target.value, true); 取得元素('輸入學員編號').focus(); });
+  取得元素('練習按鈕').addEventListener('click', 切換練習模式);     // v1.4.0
   取得元素('選擇場次').addEventListener('change', function (e) {
     obj報到頁.str場次 = e.target.value;
+    更新場次提示_();
     if (obj報到頁.obj表格) { obj報到頁.obj表格.停止(); obj報到頁.obj表格 = null; }
     if (obj報到頁.str模式 !== '刷碼') 切換模式(obj報到頁.str模式, true);
   });

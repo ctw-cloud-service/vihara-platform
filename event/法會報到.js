@@ -2,7 +2,8 @@
 // 檔案名稱：event/法會報到.js
 // 所屬模組：法會活動（event）
 // 所屬層級：前端／法會活動頁「四、法會報到」分頁
-// 檔案版本：v1.9.0（2026-11-30）
+// 檔案版本：v1.10.0（2026-11-30）
+//   v1.10.0：練習（決策 BX～BZ）：自助報到區加「練習連結」（不限時間、紀錄不算數）；報到卡片加「清除練習紀錄」
 //   v1.9.0：學員自助報到（決策 BS～BW）：報到卡片「學員自助報到」區——開放／更換／關閉、報到方式（時段／勾選）、
 //           QR Code、列印 A4 張貼海報、複製連結
 //   v1.8.0：報到統計（決策 BN～BQ）：「報到統計」卡片列出對內活動（已結束的也列），選實到算法 →
@@ -101,9 +102,10 @@ function 報到網址(str報到碼) {
  * 傳回：{string}
  * ============================================================================
  */
-function 自助報到網址(str自助碼) {
+function 自助報到網址(str自助碼, bool練習) {
   const obj網址 = new URL(取得頁面網址('event/self.html', 取得網址精舍代號()));
   obj網址.searchParams.set('c', str自助碼 || '');
+  if (bool練習) obj網址.searchParams.set('p', '1');     // v1.10.0：練習連結（決策 BZ）
   return obj網址.href;
 }
 
@@ -321,6 +323,8 @@ function 產生報到卡片HTML(obj活動) {
       ${obj活動.obj可做.bool整理 ? 產生卡片合併HTML_(obj活動) : ''}
     </div>
     ${產生自助報到HTML_(obj活動)}
+    ${bool可開放 ? `<div class="活動操作" style="margin-top:0.5rem"><span class="小字">志工可在報到頁按「練習模式」練習（不算數）。</span>
+      <button type="button" class="按鈕 小" data-動作="清除練習" data-活動="${str編號}">清除練習紀錄…</button></div>` : ''}
     ${obj活動.obj可做.bool整理 ? `<details class="展開" data-報到展開="${str編號}" ${obj報到分頁.obj展開[obj活動.str活動ID] ? 'open' : ''} style="margin-top:0.75rem">
       <summary><span class="按鈕 小">報到時段、報到表範本、列印與補登</span></summary>
       <div class="展開內容" id="場次區_${str編號}"><p class="載入中">正在讀取場次…</p></div>
@@ -536,6 +540,7 @@ function 產生自助報到HTML_(obj活動) {
         <button type="button" class="按鈕 小" data-動作="自助QR" data-活動="${str編號}">${obj報到分頁.obj顯示自助QR[obj活動.str活動ID] ? '隱藏' : '顯示'} QR Code</button>
         <button type="button" class="按鈕 小 主要" data-動作="列印自助QR" data-活動="${str編號}">列印張貼用 QR Code</button>
         <button type="button" class="按鈕 小" data-動作="複製自助網址" data-活動="${str編號}">複製連結</button>
+        <a class="按鈕 小" href="${跳脫HTML(自助報到網址(str碼, true))}" target="_blank" rel="noopener" title="承辦人試掃用：不限時間、可選任何場次，紀錄不算數">練習連結</a>
         ${bool可開放 ? `<button type="button" class="按鈕 小" data-動作="更換自助" data-活動="${str編號}">更換…</button>
         <button type="button" class="按鈕 小 警示" data-動作="關閉自助" data-活動="${str編號}">關閉…</button>` : ''}
       </div>
@@ -778,6 +783,13 @@ async function 處理報到按鈕(el按鈕) {
       const bool = await 確認對話框(`關閉「${obj活動.str活動名稱}」的自助報到？`,
         '<p>已張貼的 QR Code 失效，學員不能再自助報到；報到志工照常可以報到。已有的報到紀錄都保留。</p>', '關閉');
       if (bool) 完成卡片操作(el按鈕, 'event.設定自助報到', { str活動ID: str活動ID, str動作: '關閉' }, arr重載, fn位置);
+      break;
+    }
+
+    case '清除練習': {
+      const bool = await 確認對話框(`清除「${obj活動.str活動名稱}」的練習紀錄？`,
+        '<p>刪除志工「練習模式」與自助報到「練習連結」的紀錄（整理副本的「報到紀錄_練習」分頁）。<strong>正式報到紀錄不受影響。</strong></p>', '清除');
+      if (bool) 完成卡片操作(el按鈕, 'event.清除練習報到', { str活動ID: str活動ID }, arr重載, fn位置);
       break;
     }
 

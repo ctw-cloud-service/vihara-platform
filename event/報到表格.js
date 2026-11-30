@@ -2,7 +2,8 @@
 // 檔案名稱：event/報到表格.js
 // 所屬模組：法會活動（event）
 // 所屬層級：前端／共用元件
-// 檔案版本：v1.4.0（2026-11-10）
+// 檔案版本：v1.4.1（2026-11-30）
+//   v1.4.1：停止時移除容器上的事件（同一容器重建表格後，舊表格不再處理點擊：修正畫面卡在「寫入中」與重複寫入）
 //   v1.4.0：欄位依這場活動的「報到表範本」（資料的 arr欄位；舊版後端沒有時用標準：序號、姓名、法名、報名登記、時段、備註）（決策 BL）
 //   v1.3.0：備註欄加上用齋（名冊合併用齋登記時：大寮・午齋×2）
 //   v1.2.0：取消（決策 AS～AU）：
@@ -481,6 +482,11 @@ function 建立報到表格(obj設定) {
     obj狀態.bool已停止 = true;
     if (obj狀態.int計時) clearTimeout(obj狀態.int計時);
     obj狀態.int計時 = null;
+    // v1.4.1：移除容器上的事件（函式在下方「事件」段定義，停止時一定已經建立）
+    el容器.removeEventListener('click', fn點擊_);
+    el容器.removeEventListener('input', fn輸入_);
+    el容器.removeEventListener('change', fn變更_);
+    el容器.removeEventListener('keydown', fn按鍵_);
   }
 
   // ==========================================================================
@@ -711,7 +717,8 @@ function 建立報到表格(obj設定) {
   // ==========================================================================
   // 事件（委派在容器上）
   // ==========================================================================
-  el容器.addEventListener('click', function (e) {
+  const fn點擊_ = function (e) {
+    if (obj狀態.bool已停止) return;     // v1.4.1：已停止的表格不再處理（換場次、切換練習時舊表格的事件）
     const el = e.target.closest('[data-報到]');
     if (!el || !el容器.contains(el)) return;
     switch (el.dataset.報到) {
@@ -726,8 +733,9 @@ function 建立報到表格(obj設定) {
       case '批次取消': 批次取消(el.dataset.種類); break;
       default: break;
     }
-  });
-  el容器.addEventListener('input', function (e) {
+  };
+  const fn輸入_ = function (e) {
+    if (obj狀態.bool已停止) return;     // v1.4.1：已停止的表格不再處理（換場次、切換練習時舊表格的事件）
     if (e.target.dataset.報到 !== '搜尋') return;
     obj狀態.str搜尋 = e.target.value.trim();
     // 只切換列的顯示，不重畫（輸入不中斷）
@@ -735,8 +743,9 @@ function 建立報到表格(obj設定) {
       const o = fn找列(el列.dataset.鍵);
       el列.hidden = !!o && !符合搜尋(o);
     });
-  });
-  el容器.addEventListener('change', function (e) {
+  };
+  const fn變更_ = function (e) {
+    if (obj狀態.bool已停止) return;     // v1.4.1：已停止的表格不再處理（換場次、切換練習時舊表格的事件）
     if (e.target.dataset.報到 === '方式') obj狀態.str方式 = e.target.value;
     if (e.target.dataset.報到 === '篩選時段') { obj狀態.int篩選時段 = Number(e.target.value) || 0; 清除選取(); 畫(); }
     // 取消欄勾選（v1.2.0）：只改狀態，再重畫取消列的人數
@@ -753,10 +762,17 @@ function 建立報到表格(obj設定) {
       });
       畫();
     }
-  });
-  el容器.addEventListener('keydown', function (e) {
+  };
+  const fn按鍵_ = function (e) {
+    if (obj狀態.bool已停止) return;     // v1.4.1：已停止的表格不再處理（換場次、切換練習時舊表格的事件）
     if (e.key === 'Enter' && e.target.name === '關鍵') { e.preventDefault(); 找人(el容器.querySelector('[data-報到=找人]')); }
-  });
+  };
+
+  // v1.4.1：事件掛在容器上；停止時移除，避免同一個容器重建表格後，舊表格也處理點擊（畫面卡在「寫入中」、重複寫入）
+  el容器.addEventListener('click', fn點擊_);
+  el容器.addEventListener('input', fn輸入_);
+  el容器.addEventListener('change', fn變更_);
+  el容器.addEventListener('keydown', fn按鍵_);
 
   /**
    * 切換篩選（全部／已報到／未報到），不重新讀取

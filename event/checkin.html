@@ -2,7 +2,8 @@
 <!-- ===========================================================================
   檔案名稱：event/checkin.html（報到頁）
   所屬模組：法會活動（event）
-  檔案版本：v1.1.0（2026-11-07）
+  檔案版本：v1.2.0（2026-11-30）
+    v1.2.0：練習模式（頁首切換、橘色橫幅，紀錄不算數）；正式模式也可選非今天的場次（決策 BX、BY）
     v1.1.0：索引標籤增加「已報到」「未報到」兩個畫面（依時段篩選，可直接在清單上打勾）
   用途說明：
     報到志工使用的頁面。輸入「報到碼＋本人姓名」登入（不需 Google 帳號），
@@ -31,6 +32,8 @@
   <style>
     body { background: var(--色-底); }
     .訊息 { white-space: pre-line; }
+    /* v1.2.0：練習模式橫幅（決策 BX） */
+    .練習橫幅 { background: #FFF1D6; border: 2px dashed #F2A93B; color: #7A4B00; padding: 0.6rem 0.8rem; border-radius: 0.5rem; margin: 0.5rem 0; font-weight: 500; }
   </style>
 </head>
 <body>
@@ -53,11 +56,13 @@
     <div id="區_報到" hidden>
       <div class="頁首">
         <h1 id="活動標題">法會報到</h1>
-        <span class="小字"><span id="報到人員"></span>　<button type="button" class="按鈕 小" id="登出按鈕">結束／換活動</button></span>
+        <span class="小字"><span id="報到人員"></span>　<button type="button" class="按鈕 小" id="練習按鈕">練習模式</button>
+          <button type="button" class="按鈕 小" id="登出按鈕">結束／換活動</button></span>
       </div>
+      <p id="練習橫幅" class="練習橫幅" role="status" hidden>練習模式：可以選任何場次、用真正的名冊練習；<strong>紀錄不算數</strong>（寫在練習分頁，承辦人會清除）。練習完請按「回到正式報到」。</p>
       <p id="報到提醒" class="訊息" role="status" hidden></p>
       <div class="選擇列">
-        <label id="場次選擇區" hidden>場次 <select class="輸入" id="選擇場次" style="width:auto"></select></label>
+        <label id="場次選擇區" hidden style="display:flex;align-items:center;gap:0.35rem;max-width:100%;white-space:nowrap">場次 <select class="輸入" id="選擇場次" style="width:auto;max-width:calc(100vw - 6rem);min-width:0"></select></label>
         <span id="場次文字" class="小字"></span>
       </div>
 
@@ -100,7 +105,7 @@
   <script src="../core/shared/config.js"></script>
   <script src="../core/shared/api.js"></script>
   <script src="../core/shared/ui.js"></script>
-  <script src="報到表格.js?v=1.4.0"></script>
-  <script src="checkin.js?v=1.3.0"></script>  <!-- 改 js 時同步改版本號，避免瀏覽器用舊檔 -->
+  <script src="報到表格.js?v=1.4.1"></script>
+  <script src="checkin.js?v=1.4.0"></script>  <!-- 改 js 時同步改版本號，避免瀏覽器用舊檔 -->
 </body>
 </html>

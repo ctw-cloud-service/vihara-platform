@@ -2,7 +2,8 @@
 // 檔案名稱：event/self.js
 // 所屬模組：法會活動（event）
 // 所屬層級：前端／學員自助報到頁
-// 檔案版本：v1.0.0（2026-11-30）
+// 檔案版本：v1.1.0（2026-11-30）
+//   v1.1.0：練習連結（網址 &p=1，決策 BZ）：橘色橫幅、不限時間、可選任一已下載的場次，紀錄不算數
 // 用途說明：
 //   自助報到頁（self.html）的畫面控制（決策 BS～BW）。分五段：
 //     A. 網址與共用    — 讀 ?site=、?c=；api.js 需要的工作階段代碼（學員不登入，一律空白）
@@ -28,6 +29,7 @@ const str姓名記憶鍵_ = '自助報到姓名';
 // 頁面狀態
 const obj自助頁 = {
   str精舍代號: '', str自助碼: '',
+  bool練習: false,          // v1.1.0：練習連結（&p=1）
   obj資訊: null,            // event.自助報到資訊 的結果
   str場次: '',              // 選擇的場次（今天只有一場時自動）
   obj查詢: null,            // event.自助查詢 的結果
@@ -79,7 +81,8 @@ function 自助訊息(str訊息, bool一般) {
  * ============================================================================
  */
 function 呼叫自助_(str動作, obj參數) {
-  return 呼叫平台(str動作, Object.assign({ str精舍代號: obj自助頁.str精舍代號, str自助碼: obj自助頁.str自助碼 }, obj參數 || {}),
+  return 呼叫平台(str動作, Object.assign({ str精舍代號: obj自助頁.str精舍代號, str自助碼: obj自助頁.str自助碼 },
+    obj自助頁.bool練習 ? { bool練習: true } : {}, obj參數 || {}),
     { bool不帶工作階段: true });
 }
 
@@ -133,6 +136,8 @@ async function 載入自助報到() {
   const obj網址 = new URL(window.location.href);
   obj自助頁.str精舍代號 = (obj網址.searchParams.get('site') || '').trim();
   obj自助頁.str自助碼 = (obj網址.searchParams.get('c') || '').trim();
+  obj自助頁.bool練習 = obj網址.searchParams.get('p') === '1';
+  取得元素('練習橫幅').hidden = !obj自助頁.bool練習;
   切換狀態('載入', arr自助區塊_);
   自助訊息('');
   if (!obj自助頁.str精舍代號 || !obj自助頁.str自助碼) {
@@ -142,7 +147,7 @@ async function 載入自助報到() {
   try {
     const obj = await 呼叫自助_('event.自助報到資訊');
     obj自助頁.obj資訊 = obj;
-    取得元素('活動標題').textContent = `${obj.str活動名稱}　自助報到`;
+    取得元素('活動標題').textContent = `${obj.str活動名稱}　自助報到${obj.bool練習 ? '（練習）' : ''}`;
     取得元素('副標').textContent = `${obj.str精舍名稱}　${obj.str今天}`;
     document.title = `${obj.str活動名稱} 自助報到`;
     畫姓名區_();
@@ -172,8 +177,10 @@ function 畫姓名區_() {
   // 場次：今天兩場以上（都沒取消）才讓學員選
   const el選擇區 = 取得元素('場次選擇區');
   if (arr可用場次.length > 1) {
+    // v1.1.0：預設後端決定的場次（今天；練習時今天之後最近的一場）
+    const str預設 = obj.str預設場次 || arr可用場次[0].str場次;
     取得元素('選擇場次').innerHTML = arr可用場次.map(function (s) {
-      return `<option value="${跳脫HTML(s.str場次)}">${跳脫HTML(s.str場次)}</option>`;
+      return `<option value="${跳脫HTML(s.str場次)}" ${s.str場次 === str預設 ? 'selected' : ''}>${跳脫HTML(s.str日期 ? s.str日期 + (s.bool今天 ? '（今天）' : '') + '　' : '')}${跳脫HTML(s.str場次)}</option>`;
     }).join('');
     el選擇區.hidden = false;
   } else {
